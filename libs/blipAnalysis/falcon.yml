@@ -5,14 +5,14 @@ ffi:
   blip-analysis-wrapper.so: sha256:6e1d6ec39ccee2649c618bcb7b8055e9365904b296e774dd3f7ead73c492c2bf
 dependencies:
   - name: point
-    version: 1.0.0
-    local_path: ../falconCore/math/point/
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/math/point
   - name: array
-    version: 1.0.0
-    local_path: ../collections/array/
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/collections/array
   - name: farray
-    version: 1.0.0
-    local_path: ../falconCore/generic/farray/
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/generic/farray
   - name: labelledMeasuredArray
-    version: 1.0.0
-    local_path: ../falconCore/math/arrays/labelledMeasuredArray/
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray

@@ -1,7 +1,7 @@
 import (
-    "github.com/falcon-autotuning/falconCore/communications/voltageStates/deviceVoltageStates@v0.0.4" 
-    "github.com/falcon-autotuning/hub@v0.0.4"
-    "github.com/falcon-autotuning/control/@v0.0.4"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/voltageStates/deviceVoltageStates@v1.2.5" 
+    "github.com/falcon-autotuning/std-lib/hub@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/control/@v1.2.5"
 )
 
 struct SensorPlungerCoupling {

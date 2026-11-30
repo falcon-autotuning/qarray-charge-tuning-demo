@@ -1,0 +1,78 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "../shuttleSequence.fal";
+
+routine GetByQuery(
+    DeviceCharacteristicQuery query
+) -> (Array<DeviceCharacteristic> chars) {
+
+    chars = Array.New();
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(20)
+            .SetValue("{}")
+    );
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(10)
+            .SetValue("{}")
+    );
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(30)
+            .SetValue("{}")
+    );
+}
+
+autotuner LoadPointTests
+    -> (int passed, int failed)
+{
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state verify_load(
+        TestRunner runner,
+        TestContext t
+    ) {
+
+        Array<point::Point> points =
+            LoadShuttlingPoints();
+
+        Error err =
+            t.ExpectIntEq(
+                points.Size(),
+                3,
+                "loaded all points"
+            );
+
+        Connection gate =
+            Connection.NewPlungerGate("P1");
+
+        Error e2 =
+            t.ExpectFloatEq(
+                points.GetIndex(0).Get(gate),
+                10.0,
+                "earliest timestamp loaded first"
+            );
+
+        Error e3 =
+            t.ExpectFloatEq(
+                points.GetIndex(1).Get(gate),
+                20.0,
+                "middle timestamp loaded second"
+            );
+
+        Error e4 =
+            t.ExpectFloatEq(
+                points.GetIndex(2).Get(gate),
+                30.0,
+                "latest timestamp loaded last"
+            );
+
+        -> __end(runner, t);
+    }
+}

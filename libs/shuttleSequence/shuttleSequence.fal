@@ -1,7 +1,7 @@
 import (
-    "github.com/falcon-autotuning/falconCore/math/point@v0.0.4"
-    "github.com/falcon-autotuning/collections/array@v0.0.4"
-    "github.com/falcon-autotuning/collections/iterator@v0.0.4"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.5"
 )
 
 routine SortByTime(

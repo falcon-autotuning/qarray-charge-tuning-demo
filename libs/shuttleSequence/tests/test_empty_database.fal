@@ -1,0 +1,59 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "../shuttleSequence.fal";
+
+routine GetByQuery(
+    DeviceCharacteristicQuery query
+) -> (Array<DeviceCharacteristic> chars) {
+    chars = Array.New();
+}
+
+routine SafeVoltageChange(
+    point::Point target,
+    int timeoutMs
+) -> (bool safe) {
+    safe = true;
+}
+
+routine Ramp(
+    point::Point target,
+    float rate,
+    int timeoutMs
+) -> (bool success) {
+    success = true;
+}
+
+autotuner EmptyDatabaseTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_empty_database(
+        TestRunner runner,
+        TestContext t
+    ) {
+        bool success;
+        Error err;
+
+        success, err =
+            ShuttleSequence(
+                1.0,
+                100
+            );
+
+        Error e1 =
+            t.ExpectFalse(
+                success,
+                "ShuttleSequence fails when no shuttling points exist"
+            );
+
+        Error e2 =
+            t.ExpectStringEq(
+                err.Message(),
+                "failed to load any shuttling points",
+                "Correct error returned when database is empty"
+            );
+
+        -> __end(runner, t);
+    }
+}

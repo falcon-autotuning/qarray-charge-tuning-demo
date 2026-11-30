@@ -1,0 +1,77 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "../shuttleSequence.fal";
+
+autotuner SortByTimeTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_empty(TestRunner runner, TestContext t) {
+        Array<DeviceCharacteristic> chars =
+            Array.New();
+
+        Array<DeviceCharacteristic> sorted =
+            SortByTime(chars);
+
+        Error err =
+            t.ExpectIntEq(
+                sorted.Size(),
+                0,
+                "empty array sorts correctly"
+            );
+
+        -> __end(runner, t);
+    }
+
+    state test_single(TestRunner runner, TestContext t) {
+        Array<DeviceCharacteristic> chars =
+            Array.New();
+
+        chars.PushBack(
+            DeviceCharacteristic.New().SetTime(5)
+        );
+
+        Array<DeviceCharacteristic> sorted =
+            SortByTime(chars);
+
+        Error err =
+            t.ExpectIntEq(
+                sorted.GetIndex(0).GetTime(),
+                5,
+                "single element preserved"
+            );
+
+        -> __end(runner, t);
+    }
+
+    state test_reverse(TestRunner runner, TestContext t) {
+        Array<DeviceCharacteristic> chars =
+            Array.New();
+
+        chars.PushBack(DeviceCharacteristic.New().SetTime(5));
+        chars.PushBack(DeviceCharacteristic.New().SetTime(4));
+        chars.PushBack(DeviceCharacteristic.New().SetTime(3));
+        chars.PushBack(DeviceCharacteristic.New().SetTime(2));
+        chars.PushBack(DeviceCharacteristic.New().SetTime(1));
+
+        Array<DeviceCharacteristic> sorted =
+            SortByTime(chars);
+
+        Error e1 =
+            t.ExpectIntEq(
+                sorted.GetIndex(0).GetTime(),
+                1,
+                "smallest element first"
+            );
+
+        Error e2 =
+            t.ExpectIntEq(
+                sorted.GetIndex(4).GetTime(),
+                5,
+                "largest element last"
+            );
+
+        -> __end(runner, t);
+    }
+}
