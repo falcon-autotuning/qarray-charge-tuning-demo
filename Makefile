@@ -99,13 +99,13 @@ venv-setup:
 		uv venv --python $(PYTHON_VERSION) $(VENV_DIR); \
 	fi
 	@echo "Syncing Python dependencies into $(VENV_DIR)..."
-	@uv pip install --quiet --python $(VENV_PYTHON) -r requirements.txt
+	@uv pip install --quiet --python $(VENV_PYTHON) -r scripts/requirements.txt
 	@echo "✓ Python dependencies installed ($$($(VENV_PYTHON) --version))"
 
 venv-reset:
 	@echo "Recreating $(VENV_DIR) from scratch..."
 	@uv venv --python $(PYTHON_VERSION) --clear $(VENV_DIR)
-	@uv pip install --python $(VENV_PYTHON) -r requirements.txt
+	@uv pip install --python $(VENV_PYTHON) -r sripts/requirements.txt
 	@echo "✓ venv reset"
 
 # ── vcpkg ────────────────────────────────────────────────────────────────────
