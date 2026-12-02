@@ -1,4 +1,4 @@
-import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.6";
 import "../shuttleSequence.fal";
 
 autotuner SortByTimeTests -> (int passed, int failed) {

@@ -1,10 +1,9 @@
 import (
-    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.5"
-    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.5"
-    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.5"
-    "github.com/falcon-autotuning/std-lib/database@v1.2.5"
-    "github.com/falcon-autotuning/std-lib/strings@v1.2.5"
-    "github.com/falcon-autotuning/std-lib/log@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/database@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/error@v1.2.6"
 )
 
 routine SortByTime(
@@ -35,13 +34,7 @@ routine LoadShuttlingPoints() -> (Array<point::Point> points) {
     Array<DeviceCharacteristic> matches = GetByQuery(query);
 
     matches = SortByTime(matches);
-    Array<string> args = Array.New();
-    args.PushBack(strings::FromInt(matches.Size()));
-    log::Info(strings::Format("The matches size is {}",args));
     for i in matches.Size() {
-        Array<string> argsA = Array.New();
-        argsA.PushBack(strings::FromInt(i));
-        log::Info(strings::Format("The for loop is {}",argsA));
         point::Point aPoint = point::Point.FromJSON(
             matches.GetIndex(i).GetValue()
         );
@@ -54,7 +47,7 @@ autotuner ShuttleSequence(
     int timeoutMs,
 ) -> (
     bool success,
-    Error err,
+    Err err,
 ) {
     success = false;
 
@@ -63,7 +56,7 @@ autotuner ShuttleSequence(
     state load_path {
         Array<point::Point> points = LoadShuttlingPoints();
         if (points.IsEmpty()) {
-            err = errorMsg("failed to load any shuttling points");
+            err = Err.New("failed to load any shuttling points");
             terminal;
         }
 
@@ -82,7 +75,7 @@ autotuner ShuttleSequence(
                 timeoutMs
             )
         ) {
-            err = errorMsg("voltage was unsafe for the device");
+            err = Err.New("voltage was unsafe for the device");
             terminal;
         }
 
@@ -93,7 +86,7 @@ autotuner ShuttleSequence(
                 timeoutMs
             );
         if (!rampSuccess) {
-            err = errorMsg("ramp was unsuccessful");
+            err = Err.New("ramp was unsuccessful");
             terminal;
         }
         if (!pathIter.HasNext()) {
