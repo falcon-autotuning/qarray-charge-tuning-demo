@@ -6,35 +6,39 @@ import (
     "../shuttleSequence.fal"
 )
 
+routine BuildPoint(
+    float voltage
+) -> (point::Point point) {
+    Map<Connection, Quantity> map = Map.New();
+    map.Set(
+        Connection.NewPlungerGate("P1"), 
+        quantity::Quantity.New(voltage, symbolUnit::SymbolUnit.Volt()),
+    );
+    point = point::Point.NewFromQuantity(map);
+}
+
 routine GetByQuery(
     DeviceCharacteristicQuery query
 ) -> (Array<DeviceCharacteristic> chars) {
     chars = Array.New();
-    Map<Connection, Quantity> map = Map.New();
-    map.Set(
-        Connection.NewPlungerGate("P1"), 
-        quantity::Quantity.New(1.0, symbolUnit::SymbolUnit.Volt()),
-    );
-    point::Point point = point::Point.NewFromQuantity(map);
-    string json = point.ToJSON();
-    DeviceCharacteristic char1 = DeviceCharacteristic.New();
 
+    DeviceCharacteristic char1 = DeviceCharacteristic.New();
     char1.SetTime(20)
-         .SetValue(json)
+         .SetValue(BuildPoint(20.0).ToJSON())
          .SetName("FinalPoints")
          .SetScope("Shuttling");
     chars.PushBack(char1);
 
     DeviceCharacteristic char2 = DeviceCharacteristic.New();
     char2.SetTime(10)
-         .SetValue(json)
+         .SetValue(BuildPoint(10.0).ToJSON())
          .SetName("FinalPoints")
          .SetScope("Shuttling");
     chars.PushBack(char2);
 
     DeviceCharacteristic char3 = DeviceCharacteristic.New();
     char3.SetTime(30)
-         .SetValue(json)
+         .SetValue(BuildPoint(30.0).ToJSON())
          .SetName("FinalPoints")
          .SetScope("Shuttling");
     chars.PushBack(char3);
@@ -60,7 +64,6 @@ autotuner LoadPointTests -> (int passed, int failed) {
             );
 
         Connection gate = Connection.NewPlungerGate("P1");
-
         Error e2 =
             t.ExpectFloatEq(
                 points.GetIndex(0).Get(gate),
