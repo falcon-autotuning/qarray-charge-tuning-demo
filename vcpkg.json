@@ -51,6 +51,13 @@
     {
       "name": "falcon-comms",
       "version>=": "1.0.11"
+    },
+    {
+      "name": "falcon-core",
+      "version>=": "1.2.19",
+      "features": [
+        "c-api"
+      ]
     }
   ],
   "builtin-baseline": "9942fb5f996ea431c5ed8fb8d2a53f31d08df62e",

@@ -48,7 +48,7 @@ autotuner EmptyDatabaseTests -> (int passed, int failed) {
             );
 
         Error e2 =
-            t.ExpectStringEq(
+            t.ExpectStrEq(
                 err.Message(),
                 "failed to load any shuttling points",
                 "Correct error returned when database is empty"
