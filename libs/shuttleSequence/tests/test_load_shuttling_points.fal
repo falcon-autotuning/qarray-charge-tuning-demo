@@ -19,15 +19,24 @@ routine GetByQuery(
     string json = point.ToJSON();
     DeviceCharacteristic char1 = DeviceCharacteristic.New();
 
-    char1.SetTime(20).SetValue(json);
+    char1.SetTime(20)
+         .SetValue(json)
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
     chars.PushBack(char1);
 
     DeviceCharacteristic char2 = DeviceCharacteristic.New();
-    char2.SetTime(10).SetValue(json);
+    char2.SetTime(10)
+         .SetValue(json)
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
     chars.PushBack(char2);
 
     DeviceCharacteristic char3 = DeviceCharacteristic.New();
-    char3.SetTime(30).SetValue(json);
+    char3.SetTime(30)
+         .SetValue(json)
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
     chars.PushBack(char3);
 }
 
