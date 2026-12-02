@@ -6,21 +6,121 @@ import (
     "github.com/falcon-autotuning/std-lib/error@v1.2.6"
 )
 
+routine Partition(
+    Array<int> values,
+    Array<int> indexes,
+    int low,
+    int high
+) -> (int pivot_index) {
+    int pivot = values.GetIndex(high);
+    int i = low;
+
+    for j in low:high {
+        if (values.GetIndex(j) <= pivot) {
+            // Swap values.
+            int value_temp = values.GetIndex(i);
+            values.SetIndex(i, values.GetIndex(j));
+            values.SetIndex(j, value_temp);
+
+            // Swap indexes identically.
+            int index_temp = indexes.GetIndex(i);
+            indexes.SetIndex(i, indexes.GetIndex(j));
+            indexes.SetIndex(j, index_temp);
+
+            i = i + 1;
+        }
+    }
+
+    // Final pivot swap for values.
+    int value_temp = values.GetIndex(i);
+    values.SetIndex(i, values.GetIndex(high));
+    values.SetIndex(high, value_temp);
+
+    // Final pivot swap for indexes.
+    int index_temp = indexes.GetIndex(i);
+    indexes.SetIndex(i, indexes.GetIndex(high));
+    indexes.SetIndex(high, index_temp);
+
+    pivot_index = i;
+}
+
+routine QuickSortImpl(
+    Array<int> arr,
+    Array<int> ind,
+    int low,
+    int high
+) -> () {
+    if (low < high) {
+        int pivot = Partition(arr, ind, low, high);
+
+        if (pivot > low) {
+            QuickSortImpl(arr, ind, low, pivot - 1);
+        }
+
+        if (pivot < high) {
+            QuickSortImpl(arr, ind, pivot + 1, high);
+        }
+    }
+}
+
+// QuickSort returns the permutation that would sort the input values in
+// ascending order. The input array itself is not modified.
+//
+// Example:
+//   values      = [50, 10, 30]
+//   permutation = [1, 2, 0]
+//
+// The returned permutation can be applied to any related array to reorder
+// it into the same sorted order. For example:
+//
+//   sorted_chars = ApplyPermutation(chars, permutation)
+//
+// Internally, this routine sorts a copy of the values while carrying an
+// index array through each swap. The final index array represents the
+// mapping from sorted position to original position.
+routine QuickSort(
+    Array<int> values
+) -> (Array<int> permutation) {
+
+    Array<int> values_copy = Array.New();
+    permutation = Array.New();
+
+    for i in values.Size() {
+        values_copy.PushBack(values.GetIndex(i));
+        permutation.PushBack(i);
+    }
+
+    if (values_copy.Size() > 1) {
+        QuickSortImpl(
+            values_copy,
+            permutation,
+            0,
+            values_copy.Size() - 1
+        );
+    }
+}
+
 routine SortByTime(
     Array<DeviceCharacteristic> chars
 ) -> (Array<DeviceCharacteristic> sorted) {
-    sorted = chars;
+    sorted = Array.New();
 
-    for i in sorted.Size() {
-        for j in i {
-            DeviceCharacteristic left = sorted.GetIndex(j);
-            DeviceCharacteristic right = sorted.GetIndex(j + 1);
+    Array<int> times = Array.New();
 
-            if (left.GetTime() >right.GetTime()) {
-                sorted.SetIndex(j, right);
-                sorted.SetIndex(j + 1, left);
-            }
-        }
+    for i in chars.Size() {
+        times.PushBack(
+            chars.GetIndex(i).GetTime()
+        );
+    }
+
+    Array<int> permutation = QuickSort(times);
+
+    for i in permutation.Size() {
+        sorted.PushBack(
+            chars.GetIndex(
+                permutation.GetIndex(i)
+            )
+        );
     }
 }
 
