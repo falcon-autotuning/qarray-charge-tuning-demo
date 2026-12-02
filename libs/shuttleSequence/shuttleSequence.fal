@@ -150,6 +150,7 @@ autotuner ShuttleSequence(
     Err err,
 ) {
     success = false;
+    err = nil;
 
     start -> load_path;
 

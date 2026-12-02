@@ -1,29 +1,43 @@
 import "github.com/falcon-autotuning/std-lib/testing@v1.2.6";
+import "github.com/falcon-autotuning/std-lib/log@v1.2.6";
 import "../shuttleSequence.fal";
+
+routine BuildPoint(
+    float voltage
+) -> (point::Point point) {
+    Map<Connection, Quantity> map = Map.New();
+    map.Set(
+        Connection.NewPlungerGate("P1"), 
+        quantity::Quantity.New(voltage, symbolUnit::SymbolUnit.Volt()),
+    );
+    point = point::Point.NewFromQuantity(map);
+}
 
 routine GetByQuery(
     DeviceCharacteristicQuery query
 ) -> (Array<DeviceCharacteristic> chars) {
-
     chars = Array.New();
 
-    chars.PushBack(
-        DeviceCharacteristic.New()
-            .SetTime(30)
-            .SetValue("{}")
-    );
+    DeviceCharacteristic char1 = DeviceCharacteristic.New();
+    char1.SetTime(30)
+         .SetValue(BuildPoint(30.0).ToJSON())
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
+    chars.PushBack(char1);
 
-    chars.PushBack(
-        DeviceCharacteristic.New()
-            .SetTime(10)
-            .SetValue("{}")
-    );
+    DeviceCharacteristic char2 = DeviceCharacteristic.New();
+    char2.SetTime(10)
+         .SetValue(BuildPoint(10.0).ToJSON())
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
+    chars.PushBack(char2);
 
-    chars.PushBack(
-        DeviceCharacteristic.New()
-            .SetTime(20)
-            .SetValue("{}")
-    );
+    DeviceCharacteristic char3 = DeviceCharacteristic.New();
+    char3.SetTime(20)
+         .SetValue(BuildPoint(20.0).ToJSON())
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
+    chars.PushBack(char3);
 }
 
 routine SafeVoltageChange(
@@ -38,6 +52,7 @@ routine Ramp(
     float rate,
     int timeoutMs
 ) -> (bool success) {
+    log::Info("Ramping to point"); 
     success = true;
 }
 
