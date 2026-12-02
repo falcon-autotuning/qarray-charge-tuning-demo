@@ -6,12 +6,21 @@ routine GetByQuery(
 ) -> (Array<DeviceCharacteristic> chars) {
 
     chars = Array.New();
-
-    chars.PushBack(
-        DeviceCharacteristic.New()
-            .SetTime(0)
-            .SetValue("{}")
+    Map<Connection, Quantity> map = Map.New();
+    map.Set(
+        Connection.NewPlungerGate("P1"), 
+        quantity::Quantity.New(1.0, symbolUnit::SymbolUnit.Volt()),
     );
+    point::Point point = point::Point.NewFromQuantity(map);
+    string json = point.ToJSON();
+    DeviceCharacteristic char1 = DeviceCharacteristic.New();
+
+    char1.SetTime(20)
+         .SetValue(json)
+         .SetName("FinalPoints")
+         .SetScope("Shuttling");
+    chars.PushBack(char1);
+
 }
 
 routine SafeVoltageChange(
@@ -55,7 +64,7 @@ autotuner UnsafeVoltageTests -> (int passed, int failed) {
             );
 
         Error e2 =
-            t.ExpectStringEq(
+            t.ExpectStrEq(
                 err.Message(),
                 "voltage was unsafe for the device",
                 "Correct safety error returned"
