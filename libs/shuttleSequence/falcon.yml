@@ -1,0 +1,28 @@
+name: blipAnalysis
+version: 1.0.0
+maintainer: falcon-devs
+dependencies:
+  - name: point
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/math/point
+  - name: array
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/collections/array
+  - name: iterator
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/collections/iterator
+  - name: database
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/database
+  - name: connection
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection
+  - name: symbolUnit
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit
+  - name: strings
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/strings
+  - name: log
+    version: 1.2.5
+    github: falcon-autotuning/std-lib/log

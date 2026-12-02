@@ -1,0 +1,109 @@
+import (
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/database@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/strings@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/log@v1.2.5"
+)
+
+routine SortByTime(
+    Array<DeviceCharacteristic> chars
+) -> (Array<DeviceCharacteristic> sorted) {
+    sorted = chars;
+
+    for i in sorted.Size() {
+        for j in i {
+            DeviceCharacteristic left = sorted.GetIndex(j);
+            DeviceCharacteristic right = sorted.GetIndex(j + 1);
+
+            if (left.GetTime() >right.GetTime()) {
+                sorted.SetIndex(j, right);
+                sorted.SetIndex(j + 1, left);
+            }
+        }
+    }
+}
+
+// Assumes that the FinalPoints are uploaded in time by how they need to be used
+routine LoadShuttlingPoints() -> (Array<point::Point> points) {
+    points = Array.New();
+
+    DeviceCharacteristicQuery query = DeviceCharacteristicQuery.New();
+    query.SetName("FinalPoints");
+    query.SetScope("Shuttling");
+    Array<DeviceCharacteristic> matches = GetByQuery(query);
+
+    matches = SortByTime(matches);
+    Array<string> args = Array.New();
+    args.PushBack(strings::FromInt(matches.Size()));
+    log::Info(strings::Format("The matches size is {}",args));
+    for i in matches.Size() {
+        Array<string> argsA = Array.New();
+        argsA.PushBack(strings::FromInt(i));
+        log::Info(strings::Format("The for loop is {}",argsA));
+        point::Point aPoint = point::Point.FromJSON(
+            matches.GetIndex(i).GetValue()
+        );
+        points.PushBack(aPoint);
+    }
+}
+
+autotuner ShuttleSequence(
+    float maxRampRate,
+    int timeoutMs,
+) -> (
+    bool success,
+    Error err,
+) {
+    success = false;
+
+    start -> load_path;
+
+    state load_path {
+        Array<point::Point> points = LoadShuttlingPoints();
+        if (points.IsEmpty()) {
+            err = errorMsg("failed to load any shuttling points");
+            terminal;
+        }
+
+        iterator::Iterator<point::Point> pathIter =
+            iterator::Iterator.New(points);
+        -> ramp_to_point(pathIter);
+    }
+
+    state ramp_to_point(
+        iterator::Iterator<point::Point> pathIter
+    ) {
+        point::Point target = pathIter.Evaluate();
+        if (
+            !SafeVoltageChange(
+                target,
+                timeoutMs
+            )
+        ) {
+            err = errorMsg("voltage was unsafe for the device");
+            terminal;
+        }
+
+        bool rampSuccess =
+            Ramp(
+                target,
+                maxRampRate,
+                timeoutMs
+            );
+        if (!rampSuccess) {
+            err = errorMsg("ramp was unsuccessful");
+            terminal;
+        }
+        if (!pathIter.HasNext()) {
+            success = true;
+            terminal;
+        }
+
+        pathIter.Increment();
+        -> ramp_to_point(
+            pathIter
+        );
+    }
+}

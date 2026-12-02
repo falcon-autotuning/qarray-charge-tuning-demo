@@ -1,0 +1,81 @@
+import (
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.5"
+    "../shuttleSequence.fal"
+)
+
+routine GetByQuery(
+    DeviceCharacteristicQuery query
+) -> (Array<DeviceCharacteristic> chars) {
+    chars = Array.New();
+    Map<Connection, Quantity> map = Map.New();
+    map.Set(
+        Connection.NewPlungerGate("P1"), 
+        quantity::Quantity.New(1.0, symbolUnit::SymbolUnit.Volt()),
+    );
+    point::Point point = point::Point.NewFromQuantity(map);
+    string json = point.ToJSON();
+    DeviceCharacteristic char1 = DeviceCharacteristic.New();
+
+    char1.SetTime(20).SetValue(json);
+    chars.PushBack(char1);
+
+    DeviceCharacteristic char2 = DeviceCharacteristic.New();
+    char2.SetTime(10).SetValue(json);
+    chars.PushBack(char2);
+
+    DeviceCharacteristic char3 = DeviceCharacteristic.New();
+    char3.SetTime(30).SetValue(json);
+    chars.PushBack(char3);
+}
+
+autotuner LoadPointTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_verify_load(
+        TestRunner runner,
+        TestContext t
+    ) {
+        Array<point::Point> points = LoadShuttlingPoints();
+
+        Error err =
+            t.ExpectIntEq(
+                points.Size(),
+                3,
+                "loaded all points"
+            );
+
+        Connection gate = Connection.NewPlungerGate("P1");
+
+        Error e2 =
+            t.ExpectFloatEq(
+                points.GetIndex(0).Get(gate),
+                10.0,
+                1e-6,
+                "earliest timestamp loaded first"
+            );
+
+        Error e3 =
+            t.ExpectFloatEq(
+                points.GetIndex(1).Get(gate),
+                20.0,
+                1e-6,
+                "middle timestamp loaded second"
+            );
+
+        Error e4 =
+            t.ExpectFloatEq(
+                points.GetIndex(2).Get(gate),
+                30.0,
+                1e-6,
+                "latest timestamp loaded last"
+            );
+
+        -> __end(runner, t);
+    }
+}

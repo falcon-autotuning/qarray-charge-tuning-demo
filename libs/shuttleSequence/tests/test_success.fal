@@ -1,0 +1,77 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "../shuttleSequence.fal";
+
+routine GetByQuery(
+    DeviceCharacteristicQuery query
+) -> (Array<DeviceCharacteristic> chars) {
+
+    chars = Array.New();
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(30)
+            .SetValue("{}")
+    );
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(10)
+            .SetValue("{}")
+    );
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(20)
+            .SetValue("{}")
+    );
+}
+
+routine SafeVoltageChange(
+    point::Point target,
+    int timeoutMs
+) -> (bool safe) {
+    safe = true;
+}
+
+routine Ramp(
+    point::Point target,
+    float rate,
+    int timeoutMs
+) -> (bool success) {
+    success = true;
+}
+
+autotuner ShuttleSequenceSuccessTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_success(
+        TestRunner runner,
+        TestContext t
+    ) {
+        bool success;
+        Error err;
+
+        success, err =
+            ShuttleSequence(
+                1.0,
+                100
+            );
+
+        Error e1 =
+            t.ExpectTrue(
+                success,
+                "ShuttleSequence succeeds with valid shuttling path"
+            );
+
+        Error e2 =
+            t.ExpectTrue(
+                err == nil,
+                "No error returned on successful execution"
+            );
+
+        -> __end(runner, t);
+    }
+}

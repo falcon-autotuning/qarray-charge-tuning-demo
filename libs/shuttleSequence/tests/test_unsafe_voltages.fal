@@ -1,0 +1,66 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.5";
+import "../shuttleSequence.fal";
+
+routine GetByQuery(
+    DeviceCharacteristicQuery query
+) -> (Array<DeviceCharacteristic> chars) {
+
+    chars = Array.New();
+
+    chars.PushBack(
+        DeviceCharacteristic.New()
+            .SetTime(0)
+            .SetValue("{}")
+    );
+}
+
+routine SafeVoltageChange(
+    point::Point target,
+    int timeoutMs
+) -> (bool safe) {
+    safe = false;
+}
+
+routine Ramp(
+    point::Point target,
+    float rate,
+    int timeoutMs
+) -> (bool success) {
+    success = true;
+}
+
+autotuner UnsafeVoltageTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_unsafe_voltage(
+        TestRunner runner,
+        TestContext t
+    ) {
+        bool success;
+        Error err;
+
+        success, err =
+            ShuttleSequence(
+                1.0,
+                100
+            );
+
+        Error e1 =
+            t.ExpectFalse(
+                success,
+                "ShuttleSequence rejects unsafe voltages"
+            );
+
+        Error e2 =
+            t.ExpectStringEq(
+                err.Message(),
+                "voltage was unsafe for the device",
+                "Correct safety error returned"
+            );
+
+        -> __end(runner, t);
+    }
+}

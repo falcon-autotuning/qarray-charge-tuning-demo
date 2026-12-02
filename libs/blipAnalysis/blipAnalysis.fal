@@ -3,10 +3,10 @@
 // Template for blipAnalysis.fal generated during configure
 // ─────────────────────────────────────────────────────────────────────────────
 import (
-  "libs/falconCore/math/point/point.fal"
-  "libs/collections/array/array.fal"
-  "libs/falconCore/generic/farray/farray.fal"
-  "libs/falconCore/math/arrays/labelledMeasuredArray/labelledMeasuredArray.fal"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.5" 
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.5" 
+    "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.5" 
+    "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.5" 
 )
 
 ffimport "blip-analysis-wrapper.cpp" (
