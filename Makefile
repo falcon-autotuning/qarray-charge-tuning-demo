@@ -70,6 +70,15 @@ help:
 	@echo "Available presets:"
 	@cmake --list-presets=all 2>/dev/null || true
 
+# ── End-to-End Roundtrip Test ────────────────────────────────────────────────
+# Launches NATS broker, instrument-hub with falcon-qarray-device plugin,
+# runs the 1D ray measurement test in Falcon, and cleans up.
+.PHONY: test-e2e test-roundtrip
+test-e2e:
+	@bash scripts/run_e2e_roundtrip.sh
+
+test-roundtrip: test-e2e
+
 # TODO: Update vcpkg to install instrument-controller
 #
 # TODO: Runs demo  

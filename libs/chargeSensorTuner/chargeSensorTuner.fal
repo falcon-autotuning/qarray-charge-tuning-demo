@@ -1,6 +1,19 @@
 import (
     "libs/falconCore/communications/voltageStates/deviceVoltageStates/deviceVoltageStates.fal" 
-    "./hub.fal"
+    "libs/control/domainAxis/domainAxis.fal"
+    "libs/blipAnalysis/blipAnalysis.fal"
+    "libs/hub/hub.fal"
+    "libs/falconCore/instrumentInterfaces/waveform/waveform.fal"
+    "libs/falconCore/communications/messages/measurementRequest/measurementRequest.fal"
+    "libs/falconCore/communications/messages/measurementResponse/measurementResponse.fal"
+    "libs/falconCore/instrumentInterfaces/names/ports/ports.fal"
+    "libs/falconCore/instrumentInterfaces/portTransforms/portTransforms/portTransforms.fal"
+    "libs/falconCore/math/domains/domain/domain.fal"
+    "libs/falconCore/math/domains/coupledLabelledDomain/coupledLabelledDomain.fal"
+    "libs/falconCore/math/domains/labelledDomain/labelledDomain.fal"
+    "libs/falconCore/math/axes/axes.fal"
+    "libs/collections/array/array.fal"
+    "libs/collections/map/map.fal"
 )
 
 struct SensorPlungerCoupling {
@@ -33,11 +46,93 @@ struct SensorPlungerCoupling {
     }
 }
 
-routine FindBlips(DomainAxis axis) -> (Array<Point> blips) {
-    // TODO: construct waveform and perform sweep
-    blipAnalysis::AnalyzeRayBlips(trace, startPoint.Coordinates(), endPoint.Coordinates(), threshold);
-    // TODO: ramp back to start position
+// Builds a 1D Cartesian Waveform for the given DomainAxis sweep
+routine MakeRayWaveform(domainAxis::DomainAxis axis, int resolution) -> (waveform::Waveform wf) {
+    domainAxis::Increasing inc;
+    coupledLabelledDomain::CoupledLabelledDomain coupledDomain;
+    inc, coupledDomain = axis.ToIncreasingAndCoupledLabelledDomain();
+
+    axes::Axes<coupledLabelledDomain::CoupledLabelledDomain> domainAxes = axes::Axes.New();
+    domainAxes.PushBack(coupledDomain);
+
+    axes::Axes<int> divisions = axes::Axes.New();
+    divisions.PushBack(resolution);
+
+    axes::Axes<map::Map<string, bool>> increasing = axes::Axes.New();
+    increasing.PushBack(inc.increasing_);
+
+    domain::Domain unitDomain = domain::Domain.New(0.0, 1.0, false, false);
+    wf = waveform::Waveform.NewCartesianIdentityWaveform(divisions, domainAxes, increasing, unitDomain);
+}
+
+// Helper to convert ControlPoint to Point for blipAnalysis
+routine ControlPointToPoint(controlAxis::ControlPoint cp) -> (point::Point pt) {
+    pt = point::Point.New();
+    symbolUnit::SymbolUnit voltUnit = symbolUnit::SymbolUnit.Volt();
+    array::Array<Gate> gates = cp.Gates();
+    int i = 0;
+    while (i < gates.Size()) {
+        Gate g = gates.GetIndex(i);
+        Voltage v = cp.Get(g);
+        connection::Connection conn = connection::Connection.NewPlungerGate(g.Name());
+        quantity::Quantity q = quantity::Quantity.New(v.value_, voltUnit);
+        pt.Insert(conn, q);
+        i = i + 1;
     }
+}
+
+// Performs a 1D trace measurement across the DomainAxis using the instrument hub
+routine MeasureTrace(domainAxis::DomainAxis axis, int resolution) -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+    waveform::Waveform wf = MakeRayWaveform(axis, resolution);
+    array::Array<waveform::Waveform> waveforms = array::Array.New();
+    waveforms.PushBack(wf);
+
+    // Retrieve meters / getters from hub or default execution port
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+    knobs, meters, settings = hub::RequestPortPayload(10000);
+
+    array::Array<instrumentPort::InstrumentPort> rawGetters = array::Array.New();
+    if (meters.Size() > 0) {
+        rawGetters.PushBack(meters.Get(0));
+    } else {
+        rawGetters.PushBack(instrumentPort::InstrumentPort.NewExecutionClock());
+    }
+    ports::Ports getters = ports::Ports.New(rawGetters);
+
+    labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(1.0, 0.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
+    array::Array<portTransform::PortTransform> rawTransforms = array::Array.New();
+    portTransforms::PortTransforms transforms = portTransforms::PortTransforms.New(rawTransforms);
+
+    measurementRequest::MeasurementRequest req = measurementRequest::MeasurementRequest.New(
+        "1D ray measurement",
+        waveforms,
+        getters,
+        transforms,
+        timeDomain
+    );
+
+    measurementResponse::MeasurementResponse resp = hub::RequestMeasurement(req, 10000);
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = resp.Arrays();
+    if (arrays.Size() > 0) {
+        trace = arrays.Get(0);
+    }
+}
+
+routine FindBlips(domainAxis::DomainAxis axis) -> (array::Array<point::Point> blips) {
+    int resolution = 200;
+    float thresholdSigma = 2.5;
+
+    point::Point startPt = ControlPointToPoint(axis.Start());
+    point::Point endPt = ControlPointToPoint(axis.End());
+
+    labelledMeasuredArray::LabelledMeasuredArray trace = MeasureTrace(axis, resolution);
+    blips = blipAnalysis::AnalyzeRayBlips(trace, startPt, endPt, thresholdSigma);
+
+    // Ramp device back to ray start position
+    hub::Ramp(startPt, 0.05, 10000);
+}
 
 
 autotuner ChargeSensorTuner (

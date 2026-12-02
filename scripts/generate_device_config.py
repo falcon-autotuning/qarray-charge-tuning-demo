@@ -149,7 +149,10 @@ def generate_device_config(
             "Name": f"S{j+1}",
             "NumDots": g_dots,
             "ScreeningGates": f"S{j+1}",
+            "ReservoirGates": "",
             "PlungerGates": ";".join(p_in_group),
+            "BarrierGates": "",
+            "Order": f"O{j+1};" + ";".join(p_in_group),
         }
 
     physical_params = {
@@ -188,6 +191,152 @@ def generate_device_config(
             "Cgs": Cgs.tolist(),
         },
         "physical_parameters": physical_params,
+    }
+
+
+def generate_falcon_hardware_setup(
+    n_dots: int,
+    seed: Optional[int] = None,
+    qarray_config_path: str = "qarray_device.yaml",
+    device_layout_path: str = "device_layout.yaml",
+    wiremap_path: str = "wiremap.yaml",
+    inst_config_path: str = "qarray_inst.yaml",
+    plugin_path: str = "/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/build/linux-clang-release/libqarray_plugin.so",
+    isa_path: str = "/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/isa/qarray_hub.yml",
+    lua_scripts_dir: str = "scripts/lua",
+    instrument_name: str = "QARRAY",
+    **kwargs: Any,
+) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+    """
+    Generates the complete configuration suite:
+      1. qarray_device_config: Consumed by QArray simulator & falcon-qarray-device plugin.
+      2. device_layout: Consumed by falcon-instrument-hub for physics & safety constraints.
+      3. wiremap: Consumed by falcon-instrument-hub mapping physical gates to instrument channels.
+      4. qarray_inst_config: Consumed by instrument-script-server (ISS) to initialize QARRAY.
+      5. hub_config: Consumed by falcon-instrument-hub start command.
+    """
+    qarray_cfg = generate_device_config(n_dots, seed=seed, **kwargs)
+    gate_names = qarray_cfg["gate_names"]
+    plunger_names = [g for g in gate_names if g.startswith("P")]
+    sensor_names = [g for g in gate_names if g.startswith("S")]
+    ohmic_names = [f"O{i+1}" for i in range(len(sensor_names))]
+
+    # 1. Physics Device Layout for Hub
+    all_conns = gate_names + ohmic_names
+    device_layout: Dict[str, Any] = {
+        "ScreeningGates": ";".join(sensor_names),
+        "PlungerGates": ";".join(plunger_names),
+        "Ohmics": ";".join(ohmic_names),
+        "BarrierGates": "",
+        "ReservoirGates": "",
+        "num-unique-channels": len(sensor_names),
+        "groups": qarray_cfg["groups"],
+        "adjacency": {},
+        "max_safe_diff": 1.0,
+        "safe_voltage_bounds": [-1.0, 1.0],
+        "wiringDC": {g: {"resistance": 1000.0, "capacitance": 1e-12} for g in all_conns},
+    }
+
+    # 2. Wiremap: Gates map to channel_group 'source'
+    wiremap = []
+    ch_idx = 1
+    for g in gate_names:
+        wiremap.append({
+            "name": g,
+            "instrument": {
+                "name": instrument_name,
+                "channel_name": "source",
+                "index": ch_idx,
+            },
+        })
+        ch_idx += 1
+
+    for oh in ohmic_names:
+        wiremap.append({
+            "name": oh,
+            "instrument": {
+                "name": instrument_name,
+                "channel_name": "source",
+                "index": ch_idx,
+            },
+        })
+        ch_idx += 1
+
+    # 3. Instrument Config for ISS
+    inst_config: Dict[str, Any] = {
+        "name": instrument_name,
+        "api_ref": isa_path,
+        "connection": {
+            "address": "custom",
+            "custom": qarray_config_path,
+        },
+        "io_config": {
+            "output_stream": {
+                "transformed-unit": "V",
+                "offset": 0,
+                "scale": 1,
+            }
+        },
+    }
+
+    # 4. Hub Config
+    hub_config: Dict[str, Any] = {
+        "wiremap": wiremap_path,
+        "quantum-dot-config": device_layout_path,
+        "nats-url": "nats://127.0.0.1:4222",
+        "inst-config": inst_config_path,
+        "inst-plugins": plugin_path,
+        "instrument-apis": [isa_path],
+        "instrument-server-port": 8555,
+        "user-measurement-luas": lua_scripts_dir,
+    }
+
+    return qarray_cfg, device_layout, wiremap, inst_config, hub_config
+
+
+def write_full_hardware_setup(
+    n_dots: int,
+    output_dir: Union[str, Path],
+    seed: Optional[int] = None,
+    **kwargs: Any,
+) -> Dict[str, Path]:
+    """Writes the full hardware configuration suite to disk."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    qarray_path = out_dir / "qarray_device.yaml"
+    layout_path = out_dir / "device_layout.yaml"
+    wiremap_path = out_dir / "wiremap.yaml"
+    inst_path = out_dir / "qarray_inst.yaml"
+    hub_path = out_dir / "hub_config.yaml"
+
+    qarray_cfg, layout_cfg, wiremap_list, inst_cfg, hub_cfg = generate_falcon_hardware_setup(
+        n_dots=n_dots,
+        seed=seed,
+        qarray_config_path=str(qarray_path.resolve()),
+        device_layout_path=str(layout_path.resolve()),
+        wiremap_path=str(wiremap_path.resolve()),
+        inst_config_path=str(inst_path.resolve()),
+        **kwargs,
+    )
+
+    with qarray_path.open("w", encoding="utf-8") as f:
+        yaml.dump(qarray_cfg, f, default_flow_style=None)
+    with layout_path.open("w", encoding="utf-8") as f:
+        yaml.dump(layout_cfg, f, default_flow_style=None)
+    with wiremap_path.open("w", encoding="utf-8") as f:
+        yaml.dump({"wiremap": wiremap_list}, f, default_flow_style=None)
+    with inst_path.open("w", encoding="utf-8") as f:
+        yaml.dump(inst_cfg, f, default_flow_style=None)
+    with hub_path.open("w", encoding="utf-8") as f:
+        yaml.dump(hub_cfg, f, default_flow_style=None)
+
+    return {
+        "qarray_device": qarray_path,
+        "device_layout": layout_path,
+        "wiremap": wiremap_path,
+        "qarray_inst": inst_path,
+        "hub_config": hub_path,
     }
 
 
@@ -231,17 +380,34 @@ if __name__ == "__main__":
     parser.add_argument("--noise-amplitude", type=float, default=DEFAULT_PARAMS["noise_amplitude"], help="White noise amplitude")
     parser.add_argument("--noise-amplitude-std", type=float, default=0.0, help="White noise amplitude std")
     parser.add_argument("--output", type=str, default="device_config.yml", help="Output YAML/JSON file")
+    parser.add_argument("--output-dir", type=str, default=None, help="If specified, writes full hardware setup suite (qarray_device.yaml, device_layout.yaml, hub_config.yaml) to this dir")
     args = parser.parse_args()
 
-    out_file = write_device_config(
-        n_dots=args.n_dots,
-        output_path=args.output,
-        seed=args.seed,
-        charging_energy=args.charging_energy,
-        charging_energy_std=args.charging_energy_std,
-        dot_dot_cap=args.dot_dot_cap,
-        dot_dot_cap_std=args.dot_dot_cap_std,
-        noise_amplitude=args.noise_amplitude,
-        noise_amplitude_std=args.noise_amplitude_std,
-    )
-    print(f"Generated {out_file} with {args.n_dots} dots (seed={args.seed}).")
+    if args.output_dir:
+        paths = write_full_hardware_setup(
+            n_dots=args.n_dots,
+            output_dir=args.output_dir,
+            seed=args.seed,
+            charging_energy=args.charging_energy,
+            charging_energy_std=args.charging_energy_std,
+            dot_dot_cap=args.dot_dot_cap,
+            dot_dot_cap_std=args.dot_dot_cap_std,
+            noise_amplitude=args.noise_amplitude,
+            noise_amplitude_std=args.noise_amplitude_std,
+        )
+        print(f"Generated full hardware setup suite in '{args.output_dir}' for {args.n_dots} dots (seed={args.seed}):")
+        for k, p in paths.items():
+            print(f"  - {k}: {p}")
+    else:
+        out_file = write_device_config(
+            n_dots=args.n_dots,
+            output_path=args.output,
+            seed=args.seed,
+            charging_energy=args.charging_energy,
+            charging_energy_std=args.charging_energy_std,
+            dot_dot_cap=args.dot_dot_cap,
+            dot_dot_cap_std=args.dot_dot_cap_std,
+            noise_amplitude=args.noise_amplitude,
+            noise_amplitude_std=args.noise_amplitude_std,
+        )
+        print(f"Generated {out_file} with {args.n_dots} dots (seed={args.seed}).")
