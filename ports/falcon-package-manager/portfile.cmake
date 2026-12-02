@@ -2,8 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO falcon-autotuning/falcon-package-manager
     REF v${VERSION}
-    SHA512 0142508982a031983eace37a362d4d1b5b6574c096a62f42a8d6f11df1105e8903c9ee1b64ee90e76b86459c7ee866a4734b2b6df232d40455d9429250155796
-    PATCHES patch.diff
+    SHA512 de4082e709d4f71d5e44f50ad61fcd8fc2a100b69c704f6bf68eb309476091ab4bc7715c20243a32740b18d218c8ebd1c92a59a092e7ee145be756168d3b9f1a
 )
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
