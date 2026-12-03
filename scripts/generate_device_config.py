@@ -11,7 +11,7 @@ and Marimo notebook.
 """
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union, List
 import json
 import numpy as np
 import yaml
@@ -88,8 +88,12 @@ def generate_device_config(
     rng = np.random.default_rng(seed)
 
     # Sample scalar parameters
-    sampled_charging_energy = sample_gaussian(rng, charging_energy, charging_energy_std, min_val=0.001)
-    sampled_noise_amplitude = sample_gaussian(rng, noise_amplitude, noise_amplitude_std, min_val=0.0)
+    sampled_charging_energy = sample_gaussian(
+        rng, charging_energy, charging_energy_std, min_val=0.001
+    )
+    sampled_noise_amplitude = sample_gaussian(
+        rng, noise_amplitude, noise_amplitude_std, min_val=0.0
+    )
 
     # Derived base gate-dot capacitance: C_g = 1 / E_c
     gate_dot_cap = 1.0 / sampled_charging_energy
@@ -98,8 +102,8 @@ def generate_device_config(
     n_sensors = (n_dots - 1) // 3 + 1
     n_gates = n_plungers + n_sensors
 
-    plunger_names = [f"P{i+1}" for i in range(n_plungers)]
-    sensor_names = [f"S{i+1}" for i in range(n_sensors)]
+    plunger_names = [f"P{i + 1}" for i in range(n_plungers)]
+    sensor_names = [f"S{i + 1}" for i in range(n_sensors)]
     all_gate_names = plunger_names + sensor_names
 
     # 1. Cdd: strictly nearest-neighbor tridiagonal
@@ -110,7 +114,9 @@ def generate_device_config(
         Cdd[i, i] = d_diag
         Cdd[i, i + 1] = d_inter
         Cdd[i + 1, i] = d_inter
-    Cdd[n_dots - 1, n_dots - 1] = sample_gaussian(rng, dot_dot_diag_cap, dot_dot_diag_cap_std)
+    Cdd[n_dots - 1, n_dots - 1] = sample_gaussian(
+        rng, dot_dot_diag_cap, dot_dot_diag_cap_std
+    )
 
     # 2. Cgd: nearest-neighbor plungers and sensor gate cross-couplings
     Cgd = np.zeros((n_dots, n_gates))
@@ -121,7 +127,9 @@ def generate_device_config(
                 Cgd[i, j] = gate_dot_cap / 4.0
         for k in range(n_sensors):
             if i // 3 == k:
-                Cgd[i, n_plungers + k] = sample_gaussian(rng, sensor_gate_dot_cap, sensor_gate_dot_cap_std)
+                Cgd[i, n_plungers + k] = sample_gaussian(
+                    rng, sensor_gate_dot_cap, sensor_gate_dot_cap_std
+                )
 
     # 3. Cds: Sensor placed adjacent to dots in group of 3
     Cds = np.zeros((n_sensors, n_dots))
@@ -138,21 +146,21 @@ def generate_device_config(
         Cgs[s, :n_plungers] = gate_dot_cap / 4.0
         Cgs[s, n_plungers + s] = gate_dot_cap
 
-    sensor_config = {f"S{i+1}": True for i in range(n_sensors)}
+    sensor_config = {f"S{i + 1}": True for i in range(n_sensors)}
 
     # Falcon core config sections
     groups: Dict[str, Any] = {}
     for j in range(n_sensors):
         g_dots = min(3, n_dots - 3 * j)
         p_in_group = [f"P{3 * j + i + 1}" for i in range(g_dots)]
-        groups[f"group{j+1}"] = {
-            "Name": f"S{j+1}",
+        groups[f"group{j + 1}"] = {
+            "Name": f"S{j + 1}",
             "NumDots": g_dots,
-            "ScreeningGates": f"S{j+1}",
+            "ScreeningGates": f"S{j + 1}",
             "ReservoirGates": "",
             "PlungerGates": ";".join(p_in_group),
             "BarrierGates": "",
-            "Order": f"O{j+1};" + ";".join(p_in_group),
+            "Order": f"O{j + 1};" + ";".join(p_in_group),
         }
 
     physical_params = {
@@ -206,7 +214,9 @@ def generate_falcon_hardware_setup(
     lua_scripts_dir: str = "scripts/lua",
     instrument_name: str = "QARRAY",
     **kwargs: Any,
-) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[
+    Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]
+]:
     """
     Generates the complete configuration suite:
       1. qarray_device_config: Consumed by QArray simulator & falcon-qarray-device plugin.
@@ -219,7 +229,7 @@ def generate_falcon_hardware_setup(
     gate_names = qarray_cfg["gate_names"]
     plunger_names = [g for g in gate_names if g.startswith("P")]
     sensor_names = [g for g in gate_names if g.startswith("S")]
-    ohmic_names = [f"O{i+1}" for i in range(len(sensor_names))]
+    ohmic_names = [f"O{i + 1}" for i in range(len(sensor_names))]
 
     # 1. Physics Device Layout for Hub
     all_conns = gate_names + ohmic_names
@@ -234,32 +244,38 @@ def generate_falcon_hardware_setup(
         "adjacency": {},
         "max_safe_diff": 1.0,
         "safe_voltage_bounds": [-1.0, 1.0],
-        "wiringDC": {g: {"resistance": 1000.0, "capacitance": 1e-12} for g in all_conns},
+        "wiringDC": {
+            g: {"resistance": 1000.0, "capacitance": 1e-12} for g in all_conns
+        },
     }
 
     # 2. Wiremap: Gates map to channel_group 'source'
     wiremap = []
     ch_idx = 1
     for g in gate_names:
-        wiremap.append({
-            "name": g,
-            "instrument": {
-                "name": instrument_name,
-                "channel_name": "source",
-                "index": ch_idx,
-            },
-        })
+        wiremap.append(
+            {
+                "name": g,
+                "instrument": {
+                    "name": instrument_name,
+                    "channel_name": "source",
+                    "index": ch_idx,
+                },
+            }
+        )
         ch_idx += 1
 
     for oh in ohmic_names:
-        wiremap.append({
-            "name": oh,
-            "instrument": {
-                "name": instrument_name,
-                "channel_name": "source",
-                "index": ch_idx,
-            },
-        })
+        wiremap.append(
+            {
+                "name": oh,
+                "instrument": {
+                    "name": instrument_name,
+                    "channel_name": "source",
+                    "index": ch_idx,
+                },
+            }
+        )
         ch_idx += 1
 
     # 3. Instrument Config for ISS
@@ -310,14 +326,16 @@ def write_full_hardware_setup(
     inst_path = out_dir / "qarray_inst.yaml"
     hub_path = out_dir / "hub_config.yaml"
 
-    qarray_cfg, layout_cfg, wiremap_list, inst_cfg, hub_cfg = generate_falcon_hardware_setup(
-        n_dots=n_dots,
-        seed=seed,
-        qarray_config_path=str(qarray_path.resolve()),
-        device_layout_path=str(layout_path.resolve()),
-        wiremap_path=str(wiremap_path.resolve()),
-        inst_config_path=str(inst_path.resolve()),
-        **kwargs,
+    qarray_cfg, layout_cfg, wiremap_list, inst_cfg, hub_cfg = (
+        generate_falcon_hardware_setup(
+            n_dots=n_dots,
+            seed=seed,
+            qarray_config_path=str(qarray_path.resolve()),
+            device_layout_path=str(layout_path.resolve()),
+            wiremap_path=str(wiremap_path.resolve()),
+            inst_config_path=str(inst_path.resolve()),
+            **kwargs,
+        )
     )
 
     with qarray_path.open("w", encoding="utf-8") as f:
@@ -370,17 +388,50 @@ def load_device_config(config_path: Union[str, Path]) -> Dict[str, Any]:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Generate scalable device config with Gaussian randomization")
+    parser = argparse.ArgumentParser(
+        description="Generate scalable device config with Gaussian randomization"
+    )
     parser.add_argument("--n-dots", type=int, default=6, help="Number of dots")
     parser.add_argument("--seed", type=int, default=None, help="Random seed")
-    parser.add_argument("--charging-energy", type=float, default=DEFAULT_PARAMS["charging_energy"], help="Charging energy mean (V)")
-    parser.add_argument("--charging-energy-std", type=float, default=0.0, help="Charging energy std (V)")
-    parser.add_argument("--dot-dot-cap", type=float, default=DEFAULT_PARAMS["dot_dot_cap"], help="Interdot capacitance mean")
-    parser.add_argument("--dot-dot-cap-std", type=float, default=0.0, help="Interdot capacitance std")
-    parser.add_argument("--noise-amplitude", type=float, default=DEFAULT_PARAMS["noise_amplitude"], help="White noise amplitude")
-    parser.add_argument("--noise-amplitude-std", type=float, default=0.0, help="White noise amplitude std")
-    parser.add_argument("--output", type=str, default="device_config.yml", help="Output YAML/JSON file")
-    parser.add_argument("--output-dir", type=str, default=None, help="If specified, writes full hardware setup suite (qarray_device.yaml, device_layout.yaml, hub_config.yaml) to this dir")
+    parser.add_argument(
+        "--charging-energy",
+        type=float,
+        default=DEFAULT_PARAMS["charging_energy"],
+        help="Charging energy mean (V)",
+    )
+    parser.add_argument(
+        "--charging-energy-std", type=float, default=0.0, help="Charging energy std (V)"
+    )
+    parser.add_argument(
+        "--dot-dot-cap",
+        type=float,
+        default=DEFAULT_PARAMS["dot_dot_cap"],
+        help="Interdot capacitance mean",
+    )
+    parser.add_argument(
+        "--dot-dot-cap-std", type=float, default=0.0, help="Interdot capacitance std"
+    )
+    parser.add_argument(
+        "--noise-amplitude",
+        type=float,
+        default=DEFAULT_PARAMS["noise_amplitude"],
+        help="White noise amplitude",
+    )
+    parser.add_argument(
+        "--noise-amplitude-std",
+        type=float,
+        default=0.0,
+        help="White noise amplitude std",
+    )
+    parser.add_argument(
+        "--output", type=str, default="device_config.yml", help="Output YAML/JSON file"
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        default=None,
+        help="If specified, writes full hardware setup suite (qarray_device.yaml, device_layout.yaml, hub_config.yaml) to this dir",
+    )
     args = parser.parse_args()
 
     if args.output_dir:
@@ -395,7 +446,9 @@ if __name__ == "__main__":
             noise_amplitude=args.noise_amplitude,
             noise_amplitude_std=args.noise_amplitude_std,
         )
-        print(f"Generated full hardware setup suite in '{args.output_dir}' for {args.n_dots} dots (seed={args.seed}):")
+        print(
+            f"Generated full hardware setup suite in '{args.output_dir}' for {args.n_dots} dots (seed={args.seed}):"
+        )
         for k, p in paths.items():
             print(f"  - {k}: {p}")
     else:

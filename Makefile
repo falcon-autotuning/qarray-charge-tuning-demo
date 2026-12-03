@@ -1,5 +1,5 @@
 .PHONY: help venv-setup venv-reset vcpkg-bootstrap configure build test install clean \
-        check-compose docker-up docker-down docker-clean docker-logs
+        check-compose docker-up docker-down docker-clean docker-logs gui
 
 # Default to using standard system shell
 SHELL ?= /bin/sh
@@ -81,10 +81,6 @@ test-roundtrip: test-e2e
 
 # TODO: Runs demo  
 # TODO: launch a instrument hub with a generated config, falcon-qarray-device-plugin, lua scripts, device-config, hub-config
-# 
-# TODO: Start interactive qarray website
-#
-# TODO: Build libraries
 
 # ── Python ───────────────────────────────────────────────────────────────────
 # falcon-qarray-device embeds CPython and imports the `qarray` package, so the
@@ -152,9 +148,13 @@ test: vcpkg-bootstrap
 		done || exit 1; \
 	done
 
-install: build
-	@echo "Installing $(PRESET) to $(INSTALL_PREFIX)..."
-	$(SUDO) cmake --install $(CMAKE_BUILD_DIR) --prefix $(INSTALL_PREFIX)
+
+GUI_SCRIPT := $(CURDIR)/scripts/qarray_battle_test_notebook.py
+
+gui: venv-setup
+	@echo "Launching QArray GUI..."
+	@export LD_LIBRARY_PATH="$(FALCON_LIB):$$LD_LIBRARY_PATH" && \
+	"$(VENV_PYTHON)" -m marimo run "$(GUI_SCRIPT)"
 
 clean:
 	@echo "Cleaning all build artifacts..."
