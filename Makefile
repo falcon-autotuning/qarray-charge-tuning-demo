@@ -81,9 +81,6 @@ test-roundtrip: test-e2e
 
 # TODO: Runs demo  
 # TODO: launch a instrument hub with a generated config, falcon-qarray-device-plugin, lua scripts, device-config, hub-config
-#
-# TODO: Runs tests - testing individual libraries
-# TODO: Mock hub connectivity 
 # 
 # TODO: Start interactive qarray website
 #
@@ -136,24 +133,24 @@ vcpkg-bootstrap: venv-setup
 	TMPDIR=$(BUILD_TMPDIR) FALCON_QARRAY_PYTHON=$(VENV_PYTHON) \
 	MAKELEVEL=0 cmake -D PRESET=$(PRESET) -P cmake/bootstrap/bootstrap-vcpkg.cmake
 
-configure: vcpkg-bootstrap
-	@echo "Configuring $(PRESET)..."
-	MAKELEVEL=0 cmake --preset $(PRESET) \
-		-DPython3_EXECUTABLE=$(VENV_PYTHON) \
-		-DPython3_ROOT_DIR=$(VENV_DIR)
+FALCON_TEST := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test
+FALCON_LIB := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib
 
-build: configure
-	@echo "Building $(PRESET)..."
-	cmake --build --preset $(PRESET)
-
-# use POSIX . instead of source to ensure compatibility with /bin/sh on all platforms
-test: build
-	@echo "Running tests for $(PRESET)..."
-	@if [ ! -f "$(CMAKE_BUILD_DIR)/env.sh" ]; then \
-		echo "ERROR: $(CMAKE_BUILD_DIR)/env.sh not found."; \
-		exit 1; \
-	fi
-	. $(CMAKE_BUILD_DIR)/env.sh && ctest --preset $(PRESET) --output-on-failure
+test: vcpkg-bootstrap 
+	@echo "Running Falcon tests for $(PRESET)..."
+	@export LD_LIBRARY_PATH="$(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib:$$LD_LIBRARY_PATH" && \
+	find "$(CURDIR)/libs" \
+		-type d -name .falcon -prune -o \
+		-type d -name tests -print | while read testdir; do \
+		echo ""; \
+		echo "==> $$testdir"; \
+		find "$$testdir" \
+			-type d -name .falcon -prune -o \
+			-type f -name "*.fal" -print | sort | while read testfile; do \
+			echo "Running $$testfile"; \
+			"$(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test" "$$testfile" || exit 1; \
+		done || exit 1; \
+	done
 
 install: build
 	@echo "Installing $(PRESET) to $(INSTALL_PREFIX)..."
