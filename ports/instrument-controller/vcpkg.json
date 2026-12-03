@@ -1,0 +1,62 @@
+{
+  "name": "instrument-controller",
+  "version": "1.0.1",
+  "license": "MPL-2.0",
+  "dependencies": [
+    "yaml-config-validator",
+    {
+      "name": "falcon-core",
+      "features": [
+        "c-api"
+      ],
+      "version>=": "1.2.4"
+    },
+    "instrument-script-server",
+    "falcon-instrument-hub",
+    "instrument-data",
+    "cjson",
+    "boost-process",
+    {
+      "name": "instrument-plugin-api",
+      "version>=": "2.0.4"
+    },
+    {
+      "name": "instrument-data",
+      "version>=": "1.1.8"
+    },
+    {
+      "name": "instrument-log",
+      "version>=": "1.0.5"
+    },
+    {
+      "name": "instrument-call-stack",
+      "version>=": "1.0.6",
+      "features": [
+        "lua"
+      ]
+    },
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "builtin-baseline": "9942fb5f996ea431c5ed8fb8d2a53f31d08df62e",
+  "overrides": [
+    {
+      "name": "libpqxx",
+      "version": "7.10.5"
+    },
+    {
+      "name": "xtensor",
+      "version": "0.25.0"
+    },
+    {
+      "name": "xtl",
+      "version": "0.7.5"
+    }
+  ]
+}

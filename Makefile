@@ -79,8 +79,6 @@ test-e2e:
 
 test-roundtrip: test-e2e
 
-# TODO: Update vcpkg to install instrument-controller
-#
 # TODO: Runs demo  
 # TODO: launch a instrument hub with a generated config, falcon-qarray-device-plugin, lua scripts, device-config, hub-config
 #

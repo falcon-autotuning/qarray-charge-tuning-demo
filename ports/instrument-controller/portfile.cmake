@@ -1,0 +1,15 @@
+vcpkg_from_github(
+    OUT_SOURCE_PATH SOURCE_PATH
+    REPO falcon-autotuning/instrument-controller
+    REF v${VERSION}
+    SHA512 76fdde39c61501498697e10751fc0813967573e019e8b4d4422b9689957cc9a5e7a4f76ee6d8723bbaabe25cbf613095f24bf331e9d54a6df9547f579e502174
+)
+
+vcpkg_cmake_configure(
+    SOURCE_PATH "${SOURCE_PATH}"
+    OPTIONS
+        -DLOCAL_TEAL_API_GEN=OFF
+    MAYBE_UNUSED_VARIABLES
+        LOCAL_TEAL_API_GEN
+)
+
