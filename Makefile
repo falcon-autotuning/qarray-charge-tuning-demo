@@ -79,8 +79,32 @@ test-e2e:
 
 test-roundtrip: test-e2e
 
-# TODO: Runs demo  
-# TODO: launch a instrument hub with a generated config, falcon-qarray-device-plugin, lua scripts, device-config, hub-config
+# ── Instrument Hub ───────────────────────────────────────────────────────────
+# Generates device/hub configs, ensures NATS (-js) is running, and launches
+# instrument-hub with the falcon-qarray-device plugin and Lua scripts.
+QARRAY_PLUGIN_PATH ?= $(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib/libqarray_plugin.so
+ISS_LIB_PATH ?= $(dir $(QARRAY_PLUGIN_PATH))
+ISS_BIN ?= $(shell command -v instrument-script-server || echo /opt/falcon/bin/instrument-script-server)
+HUB_BIN ?= $(shell command -v instrument-hub || echo /opt/falcon/bin/instrument-hub)
+
+.PHONY: hub-start
+hub-start:
+	@mkdir -p generated-qarray-configs/hub_setup /tmp/falcon-hub
+	@$(VENV_PYTHON) scripts/generate_device_config.py --n-dots 3 --seed 42 --output-dir generated-qarray-configs/hub_setup
+	@if ! nc -z 127.0.0.1 4222 2>/dev/null; then \
+		echo "Starting NATS (-js) container..."; \
+		docker rm -f falcon-hub-nats 2>/dev/null || true; \
+		docker run -d --name falcon-hub-nats -p 4222:4222 nats:latest -js; \
+		sleep 2; \
+	fi
+	@PATH="$(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin:$(VENV_DIR)/bin:$$PATH" \
+	"$(HUB_BIN)" start \
+		--hub-config "$(CURDIR)/generated-qarray-configs/hub_setup/hub_config.yaml" \
+		--iss-binary "$(ISS_BIN)" \
+		--iss-lib-path "$(ISS_LIB_PATH)" \
+		--working-dir /tmp/falcon-hub
+
+# TODO: Runs demo
 #
 # TODO: Runs tests - testing individual libraries
 # TODO: Mock hub connectivity 

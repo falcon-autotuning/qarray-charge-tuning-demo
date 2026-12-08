@@ -24,3 +24,11 @@ hub.fal
 
 # project-local temp dir, used when /tmp is mounted noexec
 .tmp/
+
+# Local generated configs, caches, and artifacts
+generated-qarray-configs/
+libs/*/.falcon/
+tests/.falcon/
+__marimo__/
+cpython-3.12/
+plots/

@@ -13,6 +13,7 @@ and Marimo notebook.
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
 import json
+import os
 import numpy as np
 import yaml
 
@@ -201,8 +202,8 @@ def generate_falcon_hardware_setup(
     device_layout_path: str = "device_layout.yaml",
     wiremap_path: str = "wiremap.yaml",
     inst_config_path: str = "qarray_inst.yaml",
-    plugin_path: str = "/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/build/linux-clang-release/libqarray_plugin.so",
-    isa_path: str = "/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/isa/qarray_hub.yml",
+    plugin_path: Optional[str] = None,
+    isa_path: Optional[str] = None,
     lua_scripts_dir: str = "scripts/lua",
     instrument_name: str = "QARRAY",
     **kwargs: Any,
@@ -215,22 +216,62 @@ def generate_falcon_hardware_setup(
       4. qarray_inst_config: Consumed by instrument-script-server (ISS) to initialize QARRAY.
       5. hub_config: Consumed by falcon-instrument-hub start command.
     """
+    repo_root = Path(__file__).resolve().parent.parent
+    if plugin_path is None:
+        plugin_path = os.environ.get(
+            "QARRAY_PLUGIN_PATH",
+            str(repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "lib" / "libqarray_plugin.so"),
+        )
+    if isa_path is None:
+        isa_path = os.environ.get(
+            "QARRAY_ISA_PATH",
+            str(repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "share" / "falcon-qarray-device" / "isa" / "qarray.yml"),
+        )
+
     qarray_cfg = generate_device_config(n_dots, seed=seed, **kwargs)
     gate_names = qarray_cfg["gate_names"]
     plunger_names = [g for g in gate_names if g.startswith("P")]
     sensor_names = [g for g in gate_names if g.startswith("S")]
-    ohmic_names = [f"O{i+1}" for i in range(len(sensor_names))]
+    # falcon-core GateGeometryArray1D requires 2 screening gates, 2 reservoir gates, and 2 ohmics per group
+    layout_sensors = list(sensor_names)
+    if len(layout_sensors) < 2:
+        layout_sensors.append(f"S{len(layout_sensors)+1}")
+    reservoir_names = ["R1", "R2"]
+    ohmic_names = ["O1", "O2"]
+    barrier_names: List[str] = []
+
+    layout_groups: Dict[str, Any] = {}
+    for g_key, g_val in qarray_cfg["groups"].items():
+        p_list = g_val["PlungerGates"].split(";")
+        b_list = [f"B{len(barrier_names) + i + 1}" for i in range(len(p_list) + 1)]
+        barrier_names.extend(b_list)
+        # Alternating: O1;R1;B1;P1;B2;P2;...;Bk+1;R2;O2
+        middle = []
+        for i, p in enumerate(p_list):
+            middle.append(b_list[i])
+            middle.append(p)
+        middle.append(b_list[-1])
+        order_str = "O1;R1;" + ";".join(middle) + ";R2;O2"
+        layout_groups[g_key] = {
+            "Name": "I_O1",
+            "NumDots": g_val["NumDots"],
+            "ScreeningGates": ";".join(layout_sensors[:2]),
+            "ReservoirGates": ";".join(reservoir_names),
+            "PlungerGates": g_val["PlungerGates"],
+            "BarrierGates": ";".join(b_list),
+            "Order": order_str,
+        }
 
     # 1. Physics Device Layout for Hub
-    all_conns = gate_names + ohmic_names
+    all_conns = list(dict.fromkeys(gate_names + layout_sensors + barrier_names + reservoir_names + ohmic_names))
     device_layout: Dict[str, Any] = {
-        "ScreeningGates": ";".join(sensor_names),
+        "ScreeningGates": ";".join(layout_sensors),
         "PlungerGates": ";".join(plunger_names),
         "Ohmics": ";".join(ohmic_names),
-        "BarrierGates": "",
-        "ReservoirGates": "",
+        "BarrierGates": ";".join(barrier_names),
+        "ReservoirGates": ";".join(reservoir_names),
         "num-unique-channels": len(sensor_names),
-        "groups": qarray_cfg["groups"],
+        "groups": layout_groups,
         "adjacency": {},
         "max_safe_diff": 1.0,
         "safe_voltage_bounds": [-1.0, 1.0],

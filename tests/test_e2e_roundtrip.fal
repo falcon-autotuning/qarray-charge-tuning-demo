@@ -1,0 +1,79 @@
+import (
+    "github.com/falcon-autotuning/std-lib/falconCore/math/discreteSpaces/discreteSpace@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/waveform@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/ports@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/instrumentPort@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransforms@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/domain@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/coupledLabelledDomain@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/labelledDomain@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/axes@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/collections/map@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/hub@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.5"
+)
+
+autotuner TestE2ERoundtrip -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_1d_ray_roundtrip(TestRunner runner, TestContext t) {
+        ports::Ports knobs;
+        ports::Ports meters;
+        ports::Ports settings;
+        knobs, meters, settings = hub::RequestPortPayload(10000);
+
+        t.ExpectTrue(knobs.Size() > 0, "Hub returned knobs");
+        t.ExpectTrue(meters.Size() > 0, "Hub returned meters");
+
+        // Use first knob and first meter from hub payload
+        instrumentPort::InstrumentPort p1 = knobs.Get(0);
+        instrumentPort::InstrumentPort getter = meters.Get(0);
+
+        // Build 1D waveform on P1
+        array::Array<labelledDomain::LabelledDomain> firstDim = array::Array.New();
+        firstDim.PushBack(labelledDomain::LabelledDomain.FromPort(-0.2, 0.2, p1, true, true));
+        coupledLabelledDomain::CoupledLabelledDomain coupled = coupledLabelledDomain::CoupledLabelledDomain.New(firstDim);
+        axes::Axes<coupledLabelledDomain::CoupledLabelledDomain> domainAxes = axes::Axes.New();
+        domainAxes.PushBack(coupled);
+
+        axes::Axes<int> divisions = axes::Axes.New();
+        divisions.PushBack(20);
+
+        map::Map<string, bool> incMap = map::Map.New();
+        incMap.Set("P1", true);
+        axes::Axes<map::Map<string, bool>> increasing = axes::Axes.New();
+        increasing.PushBack(incMap);
+
+        domain::Domain unitDomain = domain::Domain.New(0.0, 1.0, false, false);
+        waveform::Waveform wf = waveform::Waveform.NewCartesianIdentityWaveform(divisions, domainAxes, increasing, unitDomain);
+
+        array::Array<waveform::Waveform> waveforms = array::Array.New();
+        waveforms.PushBack(wf);
+
+        array::Array<instrumentPort::InstrumentPort> rawGetters = array::Array.New();
+        rawGetters.PushBack(getter);
+        ports::Ports getters = ports::Ports.New(rawGetters);
+
+        labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(1.0, 0.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
+        array::Array<portTransform::PortTransform> rawTransforms = array::Array.New();
+        portTransforms::PortTransforms transforms = portTransforms::PortTransforms.New(rawTransforms);
+
+        measurementRequest::MeasurementRequest req = measurementRequest::MeasurementRequest.New(
+            "measure_1D_buffered",
+            waveforms,
+            getters,
+            transforms,
+            timeDomain
+        );
+
+        measurementResponse::MeasurementResponse resp = hub::RequestMeasurement(req, 10000);
+        t.ExpectStrEq(resp.Status(), "OK", "Measurement completed with OK status");
+        t.ExpectTrue(resp.Arrays().Size() > 0, "MeasurementResponse contains data arrays");
+
+        -> __end(runner, t);
+    }
+}

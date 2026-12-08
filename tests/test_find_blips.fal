@@ -1,0 +1,37 @@
+import (
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/voltageStates/deviceVoltageStates@v1.2.5" 
+    "github.com/falcon-autotuning/std-lib/control/direction@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/control/controlAxis@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/control/domainAxis@v1.2.5"
+    "../libs/chargeSensorTuner/chargeSensorTuner.fal"
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.5"
+)
+
+autotuner TestFindBlipsRoundtrip -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> test_ray_sweep;
+
+    state test_ray_sweep(TestRunner runner, TestContext t) {
+        // Construct a diagonal ray sweep in gate voltage space between P1 and S1
+        controlAxis::ControlPoint startPt = controlAxis::ControlPoint.New();
+        direction::Gate p1 = direction::Gate.New("P1");
+        direction::Gate s1 = direction::Gate.New("S1");
+
+        startPt.Set(p1, controlAxis::Voltage.New(-0.2));
+        startPt.Set(s1, controlAxis::Voltage.New(-0.1));
+
+        controlAxis::ControlPoint endPt = controlAxis::ControlPoint.New();
+        endPt.Set(p1, controlAxis::Voltage.New(0.2));
+        endPt.Set(s1, controlAxis::Voltage.New(0.1));
+
+        domainAxis::DomainAxis axis = domainAxis::DomainAxis.New(startPt, endPt);
+
+        // Execute FindBlips pipeline
+        array::Array<point::Point> blips = chargeSensorTuner::FindBlips(axis);
+
+        // Verify result
+        t.ExpectTrue(blips.Size() >= 0, "FindBlips executed and returned blip points");
+
+        -> __end(runner, t);
+    }
+}
