@@ -1,5 +1,5 @@
 .PHONY: help venv-setup venv-reset vcpkg-bootstrap configure build test install clean \
-        check-compose docker-up docker-down docker-clean docker-logs
+        check-compose docker-up docker-down docker-clean docker-logs gui
 
 # Default to using standard system shell
 SHELL ?= /bin/sh
@@ -160,28 +160,32 @@ vcpkg-bootstrap: venv-setup
 	TMPDIR=$(BUILD_TMPDIR) FALCON_QARRAY_PYTHON=$(VENV_PYTHON) \
 	MAKELEVEL=0 cmake -D PRESET=$(PRESET) -P cmake/bootstrap/bootstrap-vcpkg.cmake
 
-configure: vcpkg-bootstrap
-	@echo "Configuring $(PRESET)..."
-	MAKELEVEL=0 cmake --preset $(PRESET) \
-		-DPython3_EXECUTABLE=$(VENV_PYTHON) \
-		-DPython3_ROOT_DIR=$(VENV_DIR)
+FALCON_TEST := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test
+FALCON_LIB := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib
 
-build: configure
-	@echo "Building $(PRESET)..."
-	cmake --build --preset $(PRESET)
+test: vcpkg-bootstrap 
+	@echo "Running Falcon tests for $(PRESET)..."
+	@export LD_LIBRARY_PATH="$(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib:$$LD_LIBRARY_PATH" && \
+	find "$(CURDIR)/libs" \
+		-type d -name .falcon -prune -o \
+		-type d -name tests -print | while read testdir; do \
+		echo ""; \
+		echo "==> $$testdir"; \
+		find "$$testdir" \
+			-type d -name .falcon -prune -o \
+			-type f -name "*.fal" -print | sort | while read testfile; do \
+			echo "Running $$testfile"; \
+			"$(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test" "$$testfile" || exit 1; \
+		done || exit 1; \
+	done
 
-# use POSIX . instead of source to ensure compatibility with /bin/sh on all platforms
-test: build
-	@echo "Running tests for $(PRESET)..."
-	@if [ ! -f "$(CMAKE_BUILD_DIR)/env.sh" ]; then \
-		echo "ERROR: $(CMAKE_BUILD_DIR)/env.sh not found."; \
-		exit 1; \
-	fi
-	. $(CMAKE_BUILD_DIR)/env.sh && ctest --preset $(PRESET) --output-on-failure
 
-install: build
-	@echo "Installing $(PRESET) to $(INSTALL_PREFIX)..."
-	$(SUDO) cmake --install $(CMAKE_BUILD_DIR) --prefix $(INSTALL_PREFIX)
+GUI_SCRIPT := $(CURDIR)/scripts/qarray_battle_test_notebook.py
+
+gui: venv-setup
+	@echo "Launching QArray GUI..."
+	@export LD_LIBRARY_PATH="$(FALCON_LIB):$$LD_LIBRARY_PATH" && \
+	"$(VENV_PYTHON)" -m marimo run "$(GUI_SCRIPT)"
 
 clean:
 	@echo "Cleaning all build artifacts..."
