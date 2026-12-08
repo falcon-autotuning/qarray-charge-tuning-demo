@@ -74,11 +74,13 @@ echo "=========================================================="
 HUB_CONFIG="$SETUP_DIR/hub_config.yaml"
 export INSTRUMENT_SCRIPT_SERVER_RPC_PORT=8555
 export NATS_URL="nats://$NATS_HOST:$NATS_PORT"
-export PATH="/home/daniel/.local/bin:/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/venv/bin:$PATH"
+VCPKG_BIN="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/bin"
+VCPKG_LIB="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib"
+export PATH="$VCPKG_BIN:$DEMO_ROOT/venv/bin:$PATH"
 
-ISS_BIN="$(which instrument-script-server 2>/dev/null || echo "/home/daniel/.local/bin/instrument-script-server")"
-LIB_DIR="/home/daniel/work/research/falcon/playground/qarray-demo-playground/falcon-qarray-device/build/linux-clang-release"
-HUB_BIN="$(which instrument-hub 2>/dev/null || echo "/home/daniel/.local/bin/instrument-hub")"
+ISS_BIN="${ISS_BIN:-$(command -v instrument-script-server 2>/dev/null || echo "/opt/falcon/bin/instrument-script-server")}"
+LIB_DIR="${ISS_LIB_PATH:-$VCPKG_LIB}"
+HUB_BIN="${HUB_BIN:-$(command -v instrument-hub 2>/dev/null || echo "/opt/falcon/bin/instrument-hub")}"
 
 "$HUB_BIN" start \
   --hub-config "$HUB_CONFIG" \
