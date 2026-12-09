@@ -10,10 +10,11 @@ seeded generation, saving, and loading from YAML/JSON for consumption by the QAr
 and Marimo notebook.
 """
 
-from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, Union, List
 import json
 import os
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import yaml
 
@@ -60,7 +61,7 @@ def sample_gaussian(
 
 def generate_device_config(
     n_dots: int,
-    seed: Optional[int] = None,
+    seed: int | None = None,
     # Means
     charging_energy: float = DEFAULT_PARAMS["charging_energy"],
     dot_dot_cap: float = DEFAULT_PARAMS["dot_dot_cap"],
@@ -78,7 +79,7 @@ def generate_device_config(
     dot_dot_diag_cap_std: float = DEFAULT_STDS["dot_dot_diag_cap_std"],
     sensor_gate_dot_cap_std: float = DEFAULT_STDS["sensor_gate_dot_cap_std"],
     noise_amplitude_std: float = DEFAULT_STDS["noise_amplitude_std"],
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Generates device configuration for n_dots following the scalable layout:
       - n_plungers = n_dots
@@ -144,13 +145,13 @@ def generate_device_config(
     # 4. Cgs: Pure sensor gate coupling
     Cgs = np.zeros((n_sensors, n_gates))
     for s in range(n_sensors):
-        Cgs[s, :n_plungers] = gate_dot_cap / 4.0
+        Cgs[s, 3 * s : 3 * s + 3] = gate_dot_cap / 4.0
         Cgs[s, n_plungers + s] = gate_dot_cap
 
     sensor_config = {f"S{i + 1}": True for i in range(n_sensors)}
 
     # Falcon core config sections
-    groups: Dict[str, Any] = {}
+    groups: dict[str, Any] = {}
     for j in range(n_sensors):
         g_dots = min(3, n_dots - 3 * j)
         p_in_group = [f"P{3 * j + i + 1}" for i in range(g_dots)]
@@ -205,19 +206,19 @@ def generate_device_config(
 
 def generate_falcon_hardware_setup(
     n_dots: int,
-    seed: Optional[int] = None,
+    seed: int | None = None,
     qarray_config_path: str = "qarray_device.yaml",
     device_layout_path: str = "device_layout.yaml",
     wiremap_path: str = "wiremap.yaml",
     inst_config_path: str = "qarray_inst.yaml",
-    plugin_path: Optional[str] = None,
-    isa_path: Optional[str] = None,
-    lua_scripts_dir: Optional[str] = None,
-    working_dir: Optional[str] = None,
+    plugin_path: str | None = None,
+    isa_path: str | None = None,
+    lua_scripts_dir: str | None = None,
+    working_dir: str | None = None,
     instrument_name: str = "QARRAY",
     **kwargs: Any,
-) -> Tuple[
-    Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]
+) -> tuple[
+    dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any], dict[str, Any]
 ]:
     """
     Generates the complete configuration suite:
@@ -240,7 +241,15 @@ def generate_falcon_hardware_setup(
     if isa_path is None:
         isa_path = os.environ.get(
             "QARRAY_ISA_PATH",
-            str(repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "share" / "falcon-qarray-device" / "isa" / "qarray.yml"),
+            str(
+                repo_root
+                / "vcpkg_installed"
+                / "x64-linux-dynamic"
+                / "share"
+                / "falcon-qarray-device"
+                / "isa"
+                / "qarray.yml"
+            ),
         )
     if lua_scripts_dir is None:
         lua_scripts_dir = str(repo_root / "scripts" / "lua")
@@ -257,12 +266,12 @@ def generate_falcon_hardware_setup(
     # falcon-core GateGeometryArray1D requires 2 screening gates, 2 reservoir gates, and 2 ohmics per group
     layout_sensors = list(sensor_names)
     if len(layout_sensors) < 2:
-        layout_sensors.append(f"S{len(layout_sensors)+1}")
+        layout_sensors.append(f"S{len(layout_sensors) + 1}")
     reservoir_names = ["R1", "R2"]
     ohmic_names = ["O1", "O2"]
-    barrier_names: List[str] = []
+    barrier_names: list[str] = []
 
-    layout_groups: Dict[str, Any] = {}
+    layout_groups: dict[str, Any] = {}
     for g_key, g_val in qarray_cfg["groups"].items():
         p_list = g_val["PlungerGates"].split(";")
         b_list = [f"B{len(barrier_names) + i + 1}" for i in range(len(p_list) + 1)]
@@ -285,8 +294,12 @@ def generate_falcon_hardware_setup(
         }
 
     # 1. Physics Device Layout for Hub
-    all_conns = list(dict.fromkeys(gate_names + layout_sensors + barrier_names + reservoir_names + ohmic_names))
-    device_layout: Dict[str, Any] = {
+    all_conns = list(
+        dict.fromkeys(
+            gate_names + layout_sensors + barrier_names + reservoir_names + ohmic_names
+        )
+    )
+    device_layout: dict[str, Any] = {
         "ScreeningGates": ";".join(layout_sensors),
         "PlungerGates": ";".join(plunger_names),
         "Ohmics": ";".join(ohmic_names),
@@ -333,7 +346,7 @@ def generate_falcon_hardware_setup(
 
     # 3. Instrument Config for ISS (api_ref must be relative to qarray_inst.yaml)
     rel_isa_path = os.path.relpath(isa_path, Path(inst_config_path).parent)
-    inst_config: Dict[str, Any] = {
+    inst_config: dict[str, Any] = {
         "name": instrument_name,
         "api_ref": rel_isa_path,
         "connection": {
@@ -351,7 +364,7 @@ def generate_falcon_hardware_setup(
 
     # 4. Hub Config (main / --config schema)
     work_dir_path = Path(working_dir)
-    hub_config: Dict[str, Any] = {
+    hub_config: dict[str, Any] = {
         "wiremap": wiremap,
         "quantum-dot-config": device_layout_path,
         "initial-voltage-state": [],
@@ -393,10 +406,10 @@ def generate_falcon_hardware_setup(
 
 def write_full_hardware_setup(
     n_dots: int,
-    output_dir: Union[str, Path],
-    seed: Optional[int] = None,
+    output_dir: str | Path,
+    seed: int | None = None,
     **kwargs: Any,
-) -> Dict[str, Path]:
+) -> dict[str, Path]:
     """Writes the full hardware configuration suite to disk."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -441,8 +454,8 @@ def write_full_hardware_setup(
 
 def write_device_config(
     n_dots: int,
-    output_path: Union[str, Path],
-    seed: Optional[int] = None,
+    output_path: str | Path,
+    seed: int | None = None,
     **kwargs: Any,
 ) -> Path:
     """Generates and writes device configuration to YAML or JSON."""
@@ -457,7 +470,7 @@ def write_device_config(
     return out
 
 
-def load_device_config(config_path: Union[str, Path]) -> Dict[str, Any]:
+def load_device_config(config_path: str | Path) -> dict[str, Any]:
     """Loads device configuration from YAML or JSON."""
     p = Path(config_path)
     with p.open("r", encoding="utf-8") as f:
