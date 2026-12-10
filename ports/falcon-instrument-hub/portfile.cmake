@@ -4,6 +4,8 @@ vcpkg_from_github(
         REPO falcon-autotuning/falcon-instrument-hub
         REF v${VERSION}
         SHA512 3622e32939e158b3ab520a2d27ec956a443f040a1d2a5b1c52239a7d7e539f1b68e797ae008c72fefa1b9df57f70c83062684e30fe20db4be919056fa600a303
+        PATCHES
+                dc-voltage-source-number-of-samples.patch
 )
 
 # ------------------------------------------------------------------------------

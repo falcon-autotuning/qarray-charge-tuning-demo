@@ -212,7 +212,8 @@ def generate_falcon_hardware_setup(
     inst_config_path: str = "qarray_inst.yaml",
     plugin_path: Optional[str] = None,
     isa_path: Optional[str] = None,
-    lua_scripts_dir: str = "scripts/lua",
+    lua_scripts_dir: Optional[str] = None,
+    working_dir: Optional[str] = None,
     instrument_name: str = "QARRAY",
     **kwargs: Any,
 ) -> Tuple[
@@ -227,15 +228,26 @@ def generate_falcon_hardware_setup(
       5. hub_config: Consumed by falcon-instrument-hub start command.
     """
     repo_root = Path(__file__).resolve().parent.parent
+    vcpkg_lib = repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "lib"
     if plugin_path is None:
-        plugin_path = os.environ.get(
-            "QARRAY_PLUGIN_PATH",
-            str(repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "lib" / "libqarray_plugin.so"),
-        )
+        env_plugin = os.environ.get("QARRAY_PLUGIN_PATH")
+        if env_plugin:
+            plugin_path = env_plugin
+        elif (vcpkg_lib / "plugins" / "libqarray_plugin.so").exists():
+            plugin_path = str(vcpkg_lib / "plugins" / "libqarray_plugin.so")
+        else:
+            plugin_path = str(vcpkg_lib / "libqarray_plugin.so")
     if isa_path is None:
         isa_path = os.environ.get(
             "QARRAY_ISA_PATH",
             str(repo_root / "vcpkg_installed" / "x64-linux-dynamic" / "share" / "falcon-qarray-device" / "isa" / "qarray.yml"),
+        )
+    if lua_scripts_dir is None:
+        lua_scripts_dir = str(repo_root / "scripts" / "lua")
+    if working_dir is None:
+        working_dir = os.environ.get(
+            "HUB_WORKDIR",
+            str(Path(inst_config_path).resolve().parent / "hub_workdir"),
         )
 
     qarray_cfg = generate_device_config(n_dots, seed=seed, **kwargs)
@@ -299,7 +311,7 @@ def generate_falcon_hardware_setup(
                 "name": g,
                 "instrument": {
                     "name": instrument_name,
-                    "channel_name": "source",
+                    "channel_group": "source",
                     "index": ch_idx,
                 },
             }
@@ -312,17 +324,18 @@ def generate_falcon_hardware_setup(
                 "name": oh,
                 "instrument": {
                     "name": instrument_name,
-                    "channel_name": "source",
+                    "channel_group": "source",
                     "index": ch_idx,
                 },
             }
         )
         ch_idx += 1
 
-    # 3. Instrument Config for ISS
+    # 3. Instrument Config for ISS (api_ref must be relative to qarray_inst.yaml)
+    rel_isa_path = os.path.relpath(isa_path, Path(inst_config_path).parent)
     inst_config: Dict[str, Any] = {
         "name": instrument_name,
-        "api_ref": isa_path,
+        "api_ref": rel_isa_path,
         "connection": {
             "address": "custom",
             "custom": qarray_config_path,
@@ -336,16 +349,43 @@ def generate_falcon_hardware_setup(
         },
     }
 
-    # 4. Hub Config
+    # 4. Hub Config (main / --config schema)
+    work_dir_path = Path(working_dir)
     hub_config: Dict[str, Any] = {
-        "wiremap": wiremap_path,
+        "wiremap": wiremap,
         "quantum-dot-config": device_layout_path,
-        "nats-url": "nats://127.0.0.1:4222",
-        "inst-config": inst_config_path,
-        "inst-plugins": plugin_path,
-        "instrument-apis": [isa_path],
-        "instrument-server-port": 8555,
+        "initial-voltage-state": [],
+        "nats": {"host": "127.0.0.1", "port": 4222},
+        "database": {
+            "owner": "qarray-demo",
+            "local-database": str(work_dir_path / "data"),
+            "local-cache": str(work_dir_path / "datacache"),
+        },
+        "working-directory": str(work_dir_path),
         "user-measurement-luas": lua_scripts_dir,
+        "instrument-server": {
+            "rpc-port": 8555,
+            "autostart": True,
+            "instruments": [
+                {
+                    "config": inst_config_path,
+                    "plugin": plugin_path,
+                    "type": "dc_voltage_source",
+                    "characteristics": [
+                        {
+                            "identifier": "source_voltage",
+                            "readCommand": {"command": "GET_VOLTAGE"},
+                            "writeCommand": {"command": "SET_VOLTAGE"},
+                        },
+                        {
+                            "identifier": "number_of_samples",
+                            "readCommand": {"command": "GET_BINS"},
+                            "writeCommand": {"command": "SET_BINS"},
+                        },
+                    ],
+                },
+            ],
+        },
     }
 
     return qarray_cfg, device_layout, wiremap, inst_config, hub_config
@@ -473,6 +513,12 @@ if __name__ == "__main__":
         default=None,
         help="If specified, writes full hardware setup suite (qarray_device.yaml, device_layout.yaml, hub_config.yaml) to this dir",
     )
+    parser.add_argument(
+        "--working-dir",
+        type=str,
+        default=None,
+        help="Hub working directory for database/cache (defaults to HUB_WORKDIR or <output-dir>/hub_workdir)",
+    )
     args = parser.parse_args()
 
     if args.output_dir:
@@ -486,6 +532,7 @@ if __name__ == "__main__":
             dot_dot_cap_std=args.dot_dot_cap_std,
             noise_amplitude=args.noise_amplitude,
             noise_amplitude_std=args.noise_amplitude_std,
+            working_dir=args.working_dir,
         )
         print(
             f"Generated full hardware setup suite in '{args.output_dir}' for {args.n_dots} dots (seed={args.seed}):"

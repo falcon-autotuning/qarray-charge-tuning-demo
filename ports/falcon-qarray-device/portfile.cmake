@@ -68,15 +68,14 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO falcon-autotuning/falcon-qarray-device
     REF v${VERSION}
-    SHA512 db78dd628a4445a199d1fa0d0897c3ed1a4a72935c36c911a17547744888738c326fba761b502f2af1633e972206f7e4bacce6a0eef4bc9d2560c11258c0f393
-    PATCHES
-        fix-config-pybind11.patch
+    SHA512 9e0b62d83ca8cc17940b01b5daed6355da1a2c35360bd7ba8d6b587d97da1a715b406a65b6b40b07d4c782872e9c10d7055ca50e99b654320eba666c84ab8262
 )
 
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
         -DBUILD_TESTS=OFF
+        -DBUILD_PLUGINS=ON
         ${QARRAY_PYTHON_OPTIONS}
 )
 

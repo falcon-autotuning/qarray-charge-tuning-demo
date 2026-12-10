@@ -5,7 +5,10 @@ import (
     "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/ports@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/instrumentPort@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransform@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransforms@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.5"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/math/domains/domain@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/math/domains/coupledLabelledDomain@v1.2.5"
     "github.com/falcon-autotuning/std-lib/falconCore/math/domains/labelledDomain@v1.2.5"
@@ -29,9 +32,22 @@ autotuner TestE2ERoundtrip -> (int passed, int failed) {
         t.ExpectTrue(knobs.Size() > 0, "Hub returned knobs");
         t.ExpectTrue(meters.Size() > 0, "Hub returned meters");
 
-        // Use first knob and first meter from hub payload
-        instrumentPort::InstrumentPort p1 = knobs.Get(0);
-        instrumentPort::InstrumentPort getter = meters.Get(0);
+        // Query P1 knob and O1 meter deterministically from hub payload
+        ports::PortQuery queryP1 = ports::PortQuery.New();
+        queryP1.SetConnection(connection::Connection.NewPlungerGate("P1"));
+        queryP1.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryP1.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        Error err = knobs.IsQueryMatch(queryP1);
+        t.ExpectTrue(err == nil, "Found P1 knob in hub payload");
+        instrumentPort::InstrumentPort p1 = knobs.FindQueryMatch(queryP1);
+
+        ports::PortQuery queryO1 = ports::PortQuery.New();
+        queryO1.SetConnection(connection::Connection.NewOhmic("O1"));
+        queryO1.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryO1.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        err = meters.IsQueryMatch(queryO1);
+        t.ExpectTrue(err == nil, "Found O1 meter in hub payload");
+        instrumentPort::InstrumentPort getter = meters.FindQueryMatch(queryO1);
 
         // Build 1D waveform on P1
         array::Array<labelledDomain::LabelledDomain> firstDim = array::Array.New();
@@ -58,7 +74,7 @@ autotuner TestE2ERoundtrip -> (int passed, int failed) {
         rawGetters.PushBack(getter);
         ports::Ports getters = ports::Ports.New(rawGetters);
 
-        labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(1.0, 0.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
+        labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(0.0, 1.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
         array::Array<portTransform::PortTransform> rawTransforms = array::Array.New();
         portTransforms::PortTransforms transforms = portTransforms::PortTransforms.New(rawTransforms);
 
@@ -71,8 +87,11 @@ autotuner TestE2ERoundtrip -> (int passed, int failed) {
         );
 
         measurementResponse::MeasurementResponse resp = hub::RequestMeasurement(req, 10000);
-        t.ExpectStrEq(resp.Status(), "OK", "Measurement completed with OK status");
-        t.ExpectTrue(resp.Arrays().Size() > 0, "MeasurementResponse contains data arrays");
+        array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = resp.Arrays();
+        t.ExpectTrue(arrays.Size() == 1, "MeasurementResponse contains 1 data array");
+        labelledMeasuredArray::LabelledMeasuredArray trace = arrays.GetIndex(0);
+        t.ExpectStrEq(trace.Connection().Name(), "O1", "Measured array is labelled for O1");
+        t.ExpectTrue(trace.Max() > trace.Min(), "Measured QArray trace has non-trivial signal variation");
 
         -> __end(runner, t);
     }

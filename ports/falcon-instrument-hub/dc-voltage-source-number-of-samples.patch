@@ -1,0 +1,12 @@
+diff --git a/runtime/internal/config/config.go b/runtime/internal/config/config.go
+index 83ab9ac..b31824c 100644
+--- a/runtime/internal/config/config.go
++++ b/runtime/internal/config/config.go
+@@ -254,6 +254,7 @@ var ValidCharacteristics = map[instrument.Instrument]CharacteristicSet{
+ 		instrumentcharacteristic.InstrumentCharacteristicMinSourceVoltage:    {},
+ 		instrumentcharacteristic.InstrumentCharacteristicMaxVoltageRampSlope: {},
+ 		instrumentcharacteristic.InstrumentCharacteristicMinVoltageRampSlope: {},
++		instrumentcharacteristic.InstrumentCharacteristicNumberOfSamples:     {},
+ 	},
+ 
+ 	instrument.VoltageSource: {

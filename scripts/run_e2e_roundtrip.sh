@@ -26,29 +26,20 @@ mkdir -p "$SETUP_DIR" "$HUB_WORKDIR"
 echo "=========================================================="
 echo " 1. Generating Device & Hub Configurations"
 echo "=========================================================="
-python3 "$DEMO_ROOT/scripts/generate_device_config.py" \
+PYTHON_BIN="${PYTHON_BIN:-$(if [[ -x "$DEMO_ROOT/venv/bin/python" ]]; then echo "$DEMO_ROOT/venv/bin/python"; else echo "python3"; fi)}"
+"$PYTHON_BIN" "$DEMO_ROOT/scripts/generate_device_config.py" \
   --n-dots 3 \
   --seed 42 \
+  --working-dir "$HUB_WORKDIR" \
   --output-dir "$SETUP_DIR"
 
-echo "=========================================================="
-echo " 2. Ensuring NATS Message Broker is Running"
-echo "=========================================================="
-NATS_STARTED_BY_US=0
-if nc -z "$NATS_HOST" "$NATS_PORT" 2>/dev/null; then
-  echo "✅ NATS already running on $NATS_HOST:$NATS_PORT"
-else
-  if command -v docker >/dev/null 2>&1; then
-    echo "Starting NATS via Docker container ($NATS_CONTAINER)..."
-    docker rm -f "$NATS_CONTAINER" 2>/dev/null || true
-    docker run -d --name "$NATS_CONTAINER" -p "$NATS_PORT:$NATS_PORT" nats:latest -js
-    NATS_STARTED_BY_US=1
-    sleep 2
-  else
-    echo "❌ Error: NATS is not running and docker is unavailable to start it."
-    exit 1
-  fi
-fi
+# instrument-script-server truncates connection.custom at 127 chars; use a short path in $HUB_WORKDIR
+cp "$SETUP_DIR/qarray_device.yaml" "$HUB_WORKDIR/qarray_device.yaml"
+sed -i "s|custom: .*|custom: $HUB_WORKDIR/qarray_device.yaml}|" "$SETUP_DIR/qarray_inst.yaml"
+
+# Validate generated hub config against schema
+LD_LIBRARY_PATH="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib:${LD_LIBRARY_PATH:-}" \
+  "$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/bin/validate-hub" "$SETUP_DIR/hub_config.yaml"
 
 cleanup() {
   echo ""
@@ -59,10 +50,6 @@ cleanup() {
     echo "Stopping instrument-hub (PID $HUB_PID)..."
     kill "$HUB_PID" 2>/dev/null || true
     wait "$HUB_PID" 2>/dev/null || true
-  fi
-  if [[ "$NATS_STARTED_BY_US" -eq 1 ]]; then
-    echo "Stopping NATS container..."
-    docker rm -f "$NATS_CONTAINER" 2>/dev/null || true
   fi
   echo "✅ Cleanup complete."
 }
@@ -77,17 +64,23 @@ export NATS_URL="nats://$NATS_HOST:$NATS_PORT"
 VCPKG_BIN="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/bin"
 VCPKG_LIB="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib"
 export PATH="$VCPKG_BIN:$DEMO_ROOT/venv/bin:$PATH"
+export LD_LIBRARY_PATH="$VCPKG_LIB:${LD_LIBRARY_PATH:-}"
+export PYTHONPATH="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/share/falcon-qarray-device:$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib/python3.12:$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib/python3.12/lib-dynload:$DEMO_ROOT/venv/lib/python3.12/site-packages:${PYTHONPATH:-}"
 
 ISS_BIN="${ISS_BIN:-$(command -v instrument-script-server 2>/dev/null || echo "/opt/falcon/bin/instrument-script-server")}"
 LIB_DIR="${ISS_LIB_PATH:-$VCPKG_LIB}"
 HUB_BIN="${HUB_BIN:-$(command -v instrument-hub 2>/dev/null || echo "/opt/falcon/bin/instrument-hub")}"
 
-"$HUB_BIN" start \
-  --hub-config "$HUB_CONFIG" \
-  --iss-binary "$ISS_BIN" \
-  --iss-lib-path "$LIB_DIR" \
-  --instrument-server-port 8555 \
-  --working-dir "$HUB_WORKDIR" >"$HUB_LOG" 2>&1 &
+if "$HUB_BIN" --help 2>&1 | grep -qE '^\s+start\b'; then
+  "$HUB_BIN" start \
+    --hub-config "$HUB_CONFIG" \
+    --iss-binary "$ISS_BIN" \
+    --iss-lib-path "$LIB_DIR" \
+    --instrument-server-port 8555 \
+    --working-dir "$HUB_WORKDIR" >"$HUB_LOG" 2>&1 &
+else
+  "$HUB_BIN" --config "$HUB_CONFIG" >"$HUB_LOG" 2>&1 &
+fi
 HUB_PID=$!
 sleep 4
 
