@@ -9,21 +9,7 @@ import (
     "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.6" 
 )
 
-ffimport "blip-analysis-wrapper.cpp" (
-  "-std=c++20"
-  "-I/home/daniel/work/research/falcon/playground/qarray-demo-playground/qarray-charge-tuning-demo/vcpkg_installed/x64-linux-dynamic/include"
-  "-I/home/daniel/work/research/falcon/playground/qarray-demo-playground/qarray-charge-tuning-demo/cpython-3.12/include/python3.12"
-) (
-  "-L/home/daniel/work/research/falcon/playground/qarray-demo-playground/qarray-charge-tuning-demo/vcpkg_installed/x64-linux-dynamic/lib"
-  "-L/home/daniel/work/research/falcon/playground/qarray-demo-playground/qarray-charge-tuning-demo/cpython-3.12/lib"
-  "-lfalcon-core"
-  "-lfalcon-typing"
-  "-lspdlog"
-  "-lfmt"
-  "-lm"
-  "-lpthread"
-  "-ldl"
-)
+ffimport "blip-analysis-wrapper.cpp" ("-I/opt/falcon/include/") ("-L/opt/falcon/lib" "-lfalcon-comms" "-lnats")
 
 // Analyzes a measured 1D ray trace (from MeasurementResponse / LabelledMeasuredArray)
 // given the start and end Point in gate voltage space, and returns the list of blip Points.

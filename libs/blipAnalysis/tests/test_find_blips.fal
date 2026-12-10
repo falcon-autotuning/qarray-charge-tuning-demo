@@ -1,0 +1,117 @@
+import (
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/collections/map@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.6"
+    "../blipAnalysis.fal"
+)
+
+routine OnePeakTrace() -> (farray::FArray trace) {
+    array::Array<float> values = array::Array.New();
+    values.PushBack(0.0);
+    values.PushBack(0.0);
+    values.PushBack(0.0);
+    values.PushBack(10.0);
+    values.PushBack(0.0);
+    values.PushBack(0.0);
+    values.PushBack(0.0);
+
+    trace = farray::FArrayTestHelpers.NewFromFloats(values);
+}
+
+routine PointAtP1(float voltage) -> (point::Point p) {
+    connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
+    symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
+    quantity::Quantity value = quantity::Quantity.New(voltage, volt);
+
+    map::Map<connection::Connection, quantity::Quantity> coordinates =
+        map::Map.New();
+    coordinates.Set(p1, value);
+
+    p = point::Point.NewFromQuantity(coordinates);
+}
+
+autotuner BlipAnalysisCanFindBlip -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+    start -> __init;
+
+    state test_farray_interface_detects_peak_and_interpolates(
+        TestRunner runner,
+        TestContext t
+    ) {
+        farray::FArray trace = OnePeakTrace();
+        point::Point startPoint = PointAtP1(-1.0);
+        point::Point endPoint = PointAtP1(1.0);
+
+        array::Array<point::Point> blips =
+            blipAnalysis::AnalyzeFArrayRayBlips(
+                trace,
+                startPoint,
+                endPoint,
+                0.0
+            );
+
+        Error err = t.ExpectIntEq(
+            1,
+            blips.Size(),
+            "FArray interface detects the single prominent peak"
+        );
+
+        if (blips.Size() > 0) {
+            connection::Connection p1 =
+                connection::Connection.NewPlungerGate("P1");
+            t.ExpectFloatEq(
+                0.0,
+                blips.GetIndex(0).Get(p1),
+                0.0001,
+                "FArray interface interpolates the peak to the midpoint"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_labelled_array_interface_detects_peak_and_interpolates(
+        TestRunner runner,
+        TestContext t
+    ) {
+        farray::FArray rawTrace = OnePeakTrace();
+        labelledMeasuredArray::LabelledMeasuredArray trace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(rawTrace);
+        point::Point startPoint = PointAtP1(-1.0);
+        point::Point endPoint = PointAtP1(1.0);
+
+        array::Array<point::Point> blips =
+            blipAnalysis::AnalyzeRayBlips(
+                trace,
+                startPoint,
+                endPoint,
+                0.0
+            );
+
+        Error err = t.ExpectIntEq(
+            1,
+            blips.Size(),
+            "LabelledMeasuredArray interface detects the single prominent peak"
+        );
+
+        if (blips.Size() > 0) {
+            connection::Connection p1 =
+                connection::Connection.NewPlungerGate("P1");
+            t.ExpectFloatEq(
+                0.0,
+                blips.GetIndex(0).Get(p1),
+                0.0001,
+                "LabelledMeasuredArray interface interpolates the peak to the midpoint"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+}
