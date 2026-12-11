@@ -241,6 +241,7 @@ routine BuildMeasurementRequest(point::Point startPoint, point::Point endPoint, 
 struct CoupledSensor{
     Array<direction::Gate> _dots;
     direction::Gate _sensor;
+
     routine New(
         Array<direction::Gate> dots,
         direction::Gate sensor,
@@ -248,8 +249,62 @@ struct CoupledSensor{
         coupledDots._dots = dots;
         coupledDots._sensor = sensor;
     }
-    routine ToJSON() -> (string json)
-    routine NewFromJSON(string json) -> (CoupledDots coupledDots) 
+
+    routine ToJSON() -> (string json) {
+        JSON root = JSON.NewObject();
+        JSON dots_json = JSON.NewArray();
+        Err err;
+
+        for dot in _dots {
+            JSON dot_json;
+            dot_json, err = JSON.Parse(dot.ToJSON());
+            dots_json.PushBack(dot_json);
+        }
+
+        root.Set("dots", dots_json);
+
+        JSON sensor_json;
+        sensor_json, err = JSON.Parse(_sensor.ToJSON());
+        root.Set("sensor", sensor_json);
+
+        json = root.Dump();
+    }
+
+    routine NewFromJSON(string json) -> (CoupledSensor coupledSensor) {
+        JSON root;
+        Err err;
+        root, err = JSON.Parse(json);
+
+        JSON dots_json;
+        dots_json, err = root.Get("dots");
+
+        Array<direction::Gate> dots;
+
+        for i in dots_json.Size() {
+            JSON dot_json;
+            dot_json, err = dots_json.GetIndex(i);
+
+            direction::Gate dot;
+            dot = direction::Gate.NewFromJSON(
+                dot_json.Dump()
+            );
+
+            dots.PushBack(dot);
+        }
+
+        JSON sensor_json;
+        sensor_json, err = root.Get("sensor");
+
+        direction::Gate sensor;
+        sensor = direction::Gate.NewFromJSON(
+            sensor_json.Dump()
+        );
+
+        coupledSensor = CoupledSensor.New(
+            dots,
+            sensor
+        );
+    }
 }
 
 routine LoadSensors() -> (Array<CoupledSensor> sensors) {
