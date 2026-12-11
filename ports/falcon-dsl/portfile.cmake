@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO falcon-autotuning/falcon-dsl
     REF v${VERSION}
-    SHA512 485ac6a577a0d60abea3f50092645ea3ce47eb269d87708a643bf13c04b0bcf3a7dc6be7e851e875eb8552a1f89cf166b3e55e650a9b67ad683cb306b985a83d
+    SHA512 424648c6bf7b4137b924a7f551e7dfdf52bc8c800ceed268705ef6b33d417b8cbad7ca3f7262827778a2297ae1c9b182ca36d25d6ca3b42c8d648262abd270a2
 )
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
