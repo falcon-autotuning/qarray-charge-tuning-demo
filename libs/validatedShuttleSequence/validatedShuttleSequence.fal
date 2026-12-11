@@ -6,6 +6,7 @@ import (
     "github.com/falcon-autotuning/std-lib/database@v1.2.7"
     "github.com/falcon-autotuning/std-lib/error@v1.2.7"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/json@v1.2.7"
 ) 
 
 struct MeasuredSensorTransitions{
@@ -24,8 +25,46 @@ struct MeasuredSensorTransitions{
     routine TransitionsDetected() -> (int transitionsDetected) {
         transitionsDetected = _transitionsDetected;
     }
-    routine ToJSON() -> (string json)
-    routine NewFromJSON(string json) -> (MeasuredSensorTransitions measured) 
+    routine ToJSON() -> (string json) {
+        JSON root = JSON.NewObject();
+
+        JSON sensor_json;
+        Err err;
+        sensor_json, err = JSON.Parse(_sensor.ToJSON());
+        root.Set("sensor", sensor_json);
+
+        root.Set(
+            "transitionsDetected",
+            JSON.NewInt(_transitionsDetected)
+        );
+
+        json = root.Dump();
+    }
+
+    routine NewFromJSON(string json) -> (MeasuredSensorTransitions measured) {
+        JSON root;
+        Err err;
+        root, err = JSON.Parse(json);
+
+        JSON sensor_json;
+        sensor_json, err = root.Get("sensor");
+
+        direction::Gate sensor;
+        sensor = direction::Gate.NewFromJSON(
+            sensor_json.Dump()
+        );
+
+        JSON transitions_json;
+        transitions_json, err = root.Get("transitionsDetected");
+
+        int transitions_detected;
+        transitions_detected, err = transitions_json.AsInt();
+
+        measured = MeasuredSensorTransitions.New(
+            sensor,
+            transitions_detected
+        );
+    }
 } 
 
 routine ConfirmNoTransitions(
@@ -228,7 +267,7 @@ routine LoadSensors() -> (Array<CoupledSensor> sensors) {
     for i in matches.Size() {
 
         sensors.PushBack(
-            CoupledSensor.FromJSON(
+            CoupledSensor.NewFromJSON(
                 matches.GetIndex(i).GetValue()
             )
         );
@@ -256,6 +295,61 @@ struct ShuttlingChargePair{
     routine SecondPoint() -> (point::Point point) {
         point = _beforeNextTransition;
     }
+
+    routine ToJSON() -> (string json) {
+        JSON root = JSON.NewObject();
+
+        JSON primary_json;
+        Err err;
+        primary_json, err = JSON.Parse(_primary.ToJSON());
+        root.Set("gate", primary_json);
+
+        JSON through_json;
+        Err err;
+        through_json, err = JSON.Parse(_throughPreviousTransition.ToJSON());
+        root.Set("through", through_json);
+
+        JSON before_json;
+        Err err;
+        before_json, err = JSON.Parse(_beforeNextTransition.ToJSON());
+        root.Set("before", through_json);
+
+        json = root.Dump();
+    }
+
+    routine NewFromJSON(string json) -> (ShuttlingChargePair measured) {
+        JSON root;
+        Err err;
+        root, err = JSON.Parse(json);
+
+        JSON gate_json;
+        gate_json, err = root.Get("gate");
+
+        direction::Gate gate;
+        gate = direction::Gate.NewFromJSON(
+            gate_json.Dump()
+        );
+
+        JSON through_json;
+        through_json, err = root.Get("through");
+        point::Point first;
+        first = point::Point.NewFromJSON(
+            through_json.Dump()
+        );
+
+        JSON before_json;
+        before_json, err = root.Get("before");
+        point::Point second;
+        second = point::Point.NewFromJSON(
+            before_json.Dump()
+        );
+
+        measured = ShuttlingChargePair.New(
+            gate,
+            first,
+            second,
+        );
+    }
 }
 
 routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
@@ -274,7 +368,7 @@ routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
 
     for i in matches.Size() {
         pointPairs.PushBack(
-            ShuttlingChargePair.FromJSON(
+            ShuttlingChargePair.NewFromJSON(
                 matches.GetIndex(i).GetValue()
             )
         );
