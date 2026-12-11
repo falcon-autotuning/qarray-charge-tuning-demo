@@ -1,5 +1,5 @@
-import "github.com/falcon-autotuning/std-lib/testing@v1.2.6";
-import "github.com/falcon-autotuning/std-lib/log@v1.2.6";
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.7";
+import "github.com/falcon-autotuning/std-lib/log@v1.2.7";
 import "../shuttleSequence.fal";
 
 routine BuildPoint(

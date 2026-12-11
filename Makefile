@@ -105,8 +105,6 @@ hub-start:
 		--working-dir /tmp/falcon-hub
 
 # TODO: Runs demo
-#
-# TODO: Runs tests - testing individual libraries
 # TODO: Mock hub connectivity 
 # 
 # TODO: Start interactive qarray website

@@ -1,0 +1,412 @@
+import (
+    "../shuttleSequence/shuttleSequence.fal"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/database@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/error@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/strings@v1.2.7"
+) 
+
+struct MeasuredSensorTransitions{
+    direction::Gate _sensor;
+    int _transitionsDetected;
+    routine New(
+        direction::Gate sensor,
+        int transitionsDetected,
+    ) -> (MeasuredSensorTransitions measured) {
+        measured._sensor = sensor;
+        measured._transitionsDetected = transitionsDetected;
+    }
+    routine Sensor() -> (direction::Gate sensor) {
+        sensor = _sensor;
+    }
+    routine TransitionsDetected() -> (int transitionsDetected) {
+        transitionsDetected = _transitionsDetected;
+    }
+    routine ToJSON() -> (string json)
+    routine NewFromJSON(string json) -> (MeasuredSensorTransitions measured) 
+} 
+
+routine ConfirmNoTransitions(
+    Array<MeasuredSensorTransitions> sensorTransitions,
+) -> (
+    bool success,
+    Err err,
+) {
+
+    success = true;
+    err = nil;
+
+    string unexpectedString = "";
+
+    for i in 0:sensorTransitions.Size() {
+
+        MeasuredSensorTransitions measured =
+            sensorTransitions.GetIndex(i);
+
+        if (measured.TransitionsDetected() != 0) {
+
+            if (!strings::IsEmpty(unexpectedString)) {
+                unexpectedString =
+                    strings::Concat(
+                        unexpectedString,
+                        ", "
+                    );
+            }
+
+            Array<string> details = Array.New();
+
+            details.PushBack(
+                measured.Sensor().Name()
+            );
+
+            details.PushBack(
+                strings::FromInt(
+                    measured.TransitionsDetected()
+                )
+            );
+
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    strings::Format(
+                        "{}={}",
+                        details
+                    )
+                );
+
+            success = false;
+        }
+    }
+
+    if (!success) {
+
+        Array<string> args = Array.New();
+        args.PushBack(unexpectedString);
+
+        err = Err.New(
+            strings::Format(
+                "expected no charge-sensor transitions but detected: {}",
+                args
+            )
+        );
+    }
+}
+
+routine ConfirmTransitionPair(
+    Array<MeasuredSensorTransitions> sensorTransitions,
+    direction::Gate expectedSensor1,
+    direction::Gate expectedSensor2,
+) -> (
+    bool success,
+    Err err,
+) {
+
+    success = true;
+    err = nil;
+
+    int transitions1 = 0;
+    int transitions2 = 0;
+
+    for i in 0:sensorTransitions.Size() {
+
+        MeasuredSensorTransitions measured =
+            sensorTransitions.GetIndex(i);
+
+        if (measured.Sensor() == expectedSensor1) {
+            transitions1 = measured.TransitionsDetected();
+        }
+
+        if (measured.Sensor() == expectedSensor2) {
+            transitions2 = measured.TransitionsDetected();
+        }
+    }
+
+    success =
+        transitions1 == 1 &&
+        transitions2 == 1;
+
+    if (!success) {
+
+        Array<string> args = Array.New();
+        args.PushBack(expectedSensor1.Name());
+        args.PushBack(expectedSensor2.Name());
+        args.PushBack(expectedSensor1.Name());
+        args.PushBack(strings::FromInt(transitions1));
+        args.PushBack(expectedSensor2.Name());
+        args.PushBack(strings::FromInt(transitions2));
+
+        err = Err.New(
+            strings::Format(
+                "expected transitions [{}=1, {}=1] but observed [{}={}, {}={}]",
+                args,
+            )
+        );
+    }
+}
+
+routine ValidateUniqueTransitions(
+    Array<MeasuredSensorTransitions> sensorTransitions,
+) -> (
+    bool success,
+    Err err,
+) {
+
+    success = true;
+    err = nil;
+
+    for i in 0:sensorTransitions.Size() {
+
+        direction::Gate sensorI =
+            sensorTransitions.GetIndex(i).Sensor();
+
+        for j in (i + 1):sensorTransitions.Size() {
+
+            direction::Gate sensorJ =
+                sensorTransitions.GetIndex(j).Sensor();
+
+            if (sensorI == sensorJ) {
+
+                success = false;
+                Array<string> sensorNames = Array.New();
+                sensorNames.PushBack(sensorI.Name());
+
+                err = Err.New(
+                    strings::Format(
+                        "duplicate transition entry detected for charge sensor {}",
+                        sensorNames,
+                    )
+                );
+
+                return;
+            }
+        }
+    }
+}
+
+routine FindBlips(
+    measurmentResponse resp,
+) -> (
+    Array<MeasuredSensorTransitions> sensorTransitions
+) {
+    sensorTransitions = Array.New();
+    // TODO: Implement
+}
+
+routine BuildMeasurementRequest(point::Point startPoint, point::Point endPoint, int numSamples) -> (MeasurementRequest request) {
+    MeasurementRequest request = MeasurementRequest.New();
+    // TODO: Implement
+}
+
+struct CoupledSensor{
+    Array<direction::Gate> _dots;
+    direction::Gate _sensor;
+    routine New(
+        Array<direction::Gate> dots,
+        direction::Gate sensor,
+    ) -> (CoupledDots coupledDots) {
+        coupledDots._dots = dots;
+        coupledDots._sensor = sensor;
+    }
+    routine ToJSON() -> (string json)
+    routine NewFromJSON(string json) -> (CoupledDots coupledDots) 
+}
+
+routine LoadSensors() -> (Array<CoupledSensor> sensors) {
+    sensors = Array.New();
+    DeviceCharacteristicQuery query = DeviceCharacteristicQuery.New();
+
+    query.SetName("CoupledSensor");
+    query.SetScope("Shuttling");
+
+    Array<DeviceCharacteristic> matches =
+        GetByQuery(query);
+
+    matches = SortByTime(matches);
+
+    for i in matches.Size() {
+
+        sensors.PushBack(
+            CoupledSensor.FromJSON(
+                matches.GetIndex(i).GetValue()
+            )
+        );
+    }
+}
+// Encodes 2 tuning points in charge space, one after the previous transition, and one following
+struct ShuttlingChargePair{
+    direction::Gate _primary;
+    point::Point _throughPreviousTransition;
+    point::Point _beforeNextTransition;
+    routine New(
+        direction::Gate primary,
+        point::Point throughPreviousTransition,
+        point::Point beforeNextTransition,
+    ) -> (ShuttlingChargePair pair) {
+        pair._primary = primary;
+        pair._throughPreviousTransition = throughPreviousTransition;
+        pair._beforeNextTransition = beforeNextTransition;
+    }
+
+    routine FirstPoint() -> (point::Point point) {
+        point = _throughPreviousTransition;
+    }
+
+    routine SecondPoint() -> (point::Point point) {
+        point = _beforeNextTransition;
+    }
+}
+
+routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
+    pointPairs = Array.New();
+
+    DeviceCharacteristicQuery query =
+        DeviceCharacteristicQuery.New();
+
+    query.SetName("ShuttlingPair");
+    query.SetScope("Shuttling");
+
+    Array<DeviceCharacteristic> matches =
+        GetByQuery(query);
+
+    matches = SortByTime(matches);
+
+    for i in matches.Size() {
+        pointPairs.PushBack(
+            ShuttlingChargePair.FromJSON(
+                matches.GetIndex(i).GetValue()
+            )
+        );
+    }
+}
+
+autotuner ValidatedShuttleSequence(
+    float maxRampRate,
+    int timeoutMs,
+) -> (
+    bool success,
+    Err err,
+) {
+    success = false;
+    err = nil;
+
+    start -> load_path_and_sensors;
+
+    state load_path_and_sensors {
+        Array<ShuttlingChargePair> pointPairs = LoadShuttlingPairs();
+        if (points.IsEmpty()) {
+            err = Err.New("failed to load any shuttling pairs");
+            terminal;
+        }
+
+        iterator::Iterator<point::Point> pathIter =
+            iterator::Iterator.New(pointPairs);
+
+        Array<CoupledSensor> sensors = LoadSensors();
+        if (sensors.IsEmpty()) {
+            err = Err.New("failed to load any sensors");
+            terminal;
+        }
+
+        iterator::Iterator<CoupledSensor> currentSensor =
+            iterator::Iterator.New(sensors);
+        // The first pair is only before the next transition
+        -> sweep_to_before_transition(pathIter, currentSensor);
+    }
+
+    state sweep_to_before_transition(
+        iterator::Iterator<ShuttlingChargePair> pathIter,
+        iterator::Iterator<CoupledSensor> sensorIter,
+    ) {
+        point::Point target = pathIter.Evaluate().SecondPoint();
+        if (
+            !SafeVoltageChange(
+                target,
+                timeoutMs
+            )
+        ) {
+            err = Err.New("voltage was unsafe for the device");
+            terminal;
+        }
+
+        MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
+        MeasurmentResponse resp =
+            RequestMeasurement(
+                request,
+                timeoutMs
+            );
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+
+        bool valid;
+        Err validationErr;
+        valid, validationErr = ValidateUniqueTransitions(transitions);
+        if (!valid) {
+            err = validationErr;
+            terminal;
+        }
+        bool NoTransitions;
+        Err NoTransitionsErr;
+        NoTransitions, NoTransitionsErr = ConfirmNoTransitions(transitions); 
+        if (!NoTransitions) {
+            err = NoTransitionsErr;
+            terminal;
+        }
+        pathIter.Increment();
+        sensorIter.Increment();
+        -> sweep_through_transition(
+            pathIter,
+            sensorIter,
+        );
+    }
+
+    state sweep_through_transition(
+        iterator::Iterator<ShuttlingChargePair> pathIter,
+        iterator::Iterator<CoupledSensor> sensorIter,
+        bool sensorTransition,
+    ) {
+        point::Point target = pathIter.Evaluate().FirstPoint();
+        if (
+            !SafeVoltageChange(
+                target,
+                timeoutMs
+            )
+        ) {
+            err = Err.New("voltage was unsafe for the device");
+            terminal;
+        }
+        MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
+        MeasurmentResponse resp =
+            RequestMeasurement(
+                request,
+                timeoutMs
+            );
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+
+        bool valid;
+        Err validationErr;
+        valid, validationErr = ValidateUniqueTransitions(transitions);
+        if (!valid) {
+            err = validationErr;
+            terminal;
+        }
+        bool IsPair;
+        Err IsPairErr;
+        direction::Gate sensor1 = sensorIter.Evaluate().Sensor();
+        direction::Gate sensor2 = sensorIter.Look(1).Sensor();
+        IsPair, IsPairErr = ConfirmTransitionPair(transitions, sensor1, sensor2); 
+        if (!IsPair) {
+            err = IsPairErr;
+            terminal;
+        }
+        // Check if at the end of the array of point pairs, if so, we are done
+        if (!pathIter.HasNext()) {
+            success = true;
+            terminal;
+        }
+        -> sweep_to_before_transition(
+            pathIter,
+            sensorIter,
+        );
+    }
+}

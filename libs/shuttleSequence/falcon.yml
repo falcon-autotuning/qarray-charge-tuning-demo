@@ -1,4 +1,4 @@
-name: blipAnalysis
+name: shuttleSequence
 version: 1.0.0
 maintainer: falcon-devs
 dependencies:
@@ -23,9 +23,6 @@ dependencies:
   - name: testing
     version: 1.2.6
     github: falcon-autotuning/std-lib/testing
-  - name: log
-    version: 1.2.6
-    github: falcon-autotuning/std-lib/log
   - name: log
     version: 1.2.6
     github: falcon-autotuning/std-lib/log

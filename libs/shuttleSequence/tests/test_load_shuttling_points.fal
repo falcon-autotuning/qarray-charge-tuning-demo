@@ -1,8 +1,8 @@
 import (
-    "github.com/falcon-autotuning/std-lib/testing@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.7"
     "../shuttleSequence.fal"
 )
 

@@ -1,9 +1,9 @@
 import (
-    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/database@v1.2.6"
-    "github.com/falcon-autotuning/std-lib/error@v1.2.6"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/database@v1.2.7"
+    "github.com/falcon-autotuning/std-lib/error@v1.2.7"
 )
 
 routine Partition(
