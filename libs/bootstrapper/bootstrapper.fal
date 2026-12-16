@@ -184,8 +184,46 @@ routine ParseMeasurementPoints(
 }
 
 routine ConvertToGate(
-    string in,
-) -> (direction::Gate gate) // TODO: This is a temporary function until we have a proper mapping from string to direction::Gate.
+    string name
+) -> (
+    direction::Gate gate,
+    Err err
+) {
+    gate = nil;
+
+    Array<string> args = Array.New();
+    args.PushBack(name);
+
+    err = Err.New(
+        strings::Format(
+            "No DC voltage source knob found for gate '{}'",
+            args
+        )
+    );
+
+    // Request available instrument ports.
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+
+    knobs, meters, settings = RequestPortPayload(5000);
+
+    // Search only control knobs.
+    for i in 0:knobs.Size() {
+
+        instrumentPort::InstrumentPort port =
+            knobs.GetIndex(i);
+
+        if (
+            gate == nil &&
+            port.InstrumentType().IsDcVoltageSource() &&
+            port.PsuedoName().Name() == name
+        ) {
+            gate = direction::Gate.New(port);
+            err = nil;
+        }
+    }
+}
 
 routine BuildShuttlingChargePairs(
     Array<MeasurementPoint> measurements,
