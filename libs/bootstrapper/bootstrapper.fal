@@ -199,38 +199,56 @@ routine BuildShuttlingChargePairs(
     int count = measurements.Size();
 
     if (count == 0) {
-        err = Err.New("Cannot construct shuttling pairs from empty measurements");
+        err = Err.New(
+            "Cannot construct shuttling pairs from empty measurements"
+        );
         return;
     }
 
-    // Initial charge state:
-    // No previous transition, only the next transition.
+    // Require an even number of measurement points.
+    if ((count / 2) * 2 != count) {
+        err = Err.New(
+            "Shuttling measurements must contain an even number of points"
+        );
+        return;
+    }
+
+    // First pair: (nil, 0)
     MeasurementPoint first = measurements.GetIndex(0);
 
     ShuttlingChargePair initial = ShuttlingChargePair.New(
-        ConvertToGate(first.primary), 
+        ConvertToGate(first.primary),
         nil,
         first.operatingPoint
     );
 
     pairs.PushBack(initial);
 
-    // Remaining charge states.
-    for i in 0:count {
+    // Intermediate pairs: (1, 2), (3, 4), ...
+    // Final pair: (count - 1, nil)
 
-        MeasurementPoint current = measurements.GetIndex(i);
+    int pairCount = count / 2;
+
+    for i in 0:pairCount {
+
+        int throughIndex = 2 * i + 1;
+        int beforeIndex = throughIndex + 1;
+
+        MeasurementPoint current =
+            measurements.GetIndex(throughIndex);
 
         point::Point throughPrevious = current.operatingPoint;
-
         point::Point beforeNext = nil;
 
-        if (i + 1 < count) {
-            MeasurementPoint next = measurements.GetIndex(i + 1);
+        if (beforeIndex < count) {
+            MeasurementPoint next =
+                measurements.GetIndex(beforeIndex);
+
             beforeNext = next.operatingPoint;
         }
 
         ShuttlingChargePair pair = ShuttlingChargePair.New(
-            current.primary,
+            ConvertToGate(current.primary),
             throughPrevious,
             beforeNext
         );
