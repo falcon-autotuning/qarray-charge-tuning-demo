@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StaticCache",
+  "type": "object",
+  "properties": {
+    "v0": {
+      "$ref": "#/$defs/Point"
+    },
+    "x": {
+      "$ref": "#/$defs/Point"
+    },
+    "y": {
+      "$ref": "#/$defs/Point"
+    },
+    "x_min": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "x_max": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "y_min": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "y_max": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "v0",
+    "x",
+    "y",
+    "x_min",
+    "x_max",
+    "y_min",
+    "y_max"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Point": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  }
+}
