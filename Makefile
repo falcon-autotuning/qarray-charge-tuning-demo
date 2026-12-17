@@ -134,7 +134,7 @@ venv-setup:
 venv-reset:
 	@echo "Recreating $(VENV_DIR) from scratch..."
 	@uv venv --python $(PYTHON_VERSION) --clear $(VENV_DIR)
-	@uv pip install --python $(VENV_PYTHON) -r sripts/requirements.txt
+	@uv pip install --python $(VENV_PYTHON) -r scripts/requirements.txt
 	@echo "✓ venv reset"
 
 # ── vcpkg ────────────────────────────────────────────────────────────────────
@@ -178,12 +178,17 @@ test: vcpkg-bootstrap
 	done
 
 
-GUI_SCRIPT := $(CURDIR)/scripts/qarray_battle_test_notebook.py
+GUI_SCRIPT ?= $(CURDIR)/scripts/qarray_battle_test_notebook.py
 
 gui: venv-setup
 	@echo "Launching QArray GUI..."
 	@export LD_LIBRARY_PATH="$(FALCON_LIB):$$LD_LIBRARY_PATH" && \
 	"$(VENV_PYTHON)" -m marimo run "$(GUI_SCRIPT)"
+
+shuttle-gui: venv-setup
+	@echo "Launching Shuttle Sequence GUI..."
+	@export LD_LIBRARY_PATH="$(FALCON_LIB):$$LD_LIBRARY_PATH" && \
+	"$(VENV_PYTHON)" -m marimo run "$(CURDIR)/scripts/shuttle_sequence_notebook.py"
 
 clean:
 	@echo "Cleaning all build artifacts..."
