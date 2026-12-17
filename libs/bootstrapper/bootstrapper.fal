@@ -67,7 +67,6 @@ routine PointSpecialLoadFromJSON(
 }
 
 struct MeasurementPoint {
-
     direction::Gate primary;
 
     point::Point operatingPoint;
@@ -333,70 +332,351 @@ routine SaveShuttlingPairs(
     success = true;
 }
 
-autotuner Bootstrapper(
-    string shuttleConfigPath
+routine ParseSensorGeometry(
+    JSON json
 ) -> (
-    bool success, 
+    int n_dots,
+    int dots_per_sensor,
+    Err err
+) {
+    err = nil;
+
+    if (!json.IsObject()) {
+        err = Err.New("Device configuration must be an object");
+        return;
+    }
+
+    JSON device;
+    Err deviceErr;
+
+    device, deviceErr = json.Get("device");
+
+    if (deviceErr != nil) {
+        err = Err.New("Configuration missing device");
+        return;
+    }
+
+    if (!device.IsObject()) {
+        err = Err.New("device must be an object");
+        return;
+    }
+
+    JSON geometry;
+    Err geometryErr;
+
+    geometry, geometryErr = device.Get("geometry");
+
+    if (geometryErr != nil) {
+        err = Err.New("Device configuration missing geometry");
+        return;
+    }
+
+    if (!geometry.IsObject()) {
+        err = Err.New("geometry must be an object");
+        return;
+    }
+
+    JSON dotsJSON;
+    Err dotsErr;
+
+    dotsJSON, dotsErr = geometry.Get("n_dots");
+
+    if (dotsErr != nil) {
+        err = Err.New("geometry missing n_dots");
+        return;
+    }
+
+    if (!dotsJSON.IsNumber()) {
+        err = Err.New("n_dots must be a number");
+        return;
+    }
+
+    n_dots, dotsErr = dotsJSON.AsInt();
+
+    if (dotsErr != nil) {
+        err = Err.New("n_dots must be an integer");
+        return;
+    }
+
+    JSON perSensorJSON;
+    Err perSensorErr;
+
+    perSensorJSON, perSensorErr = geometry.Get("dots_per_sensor");
+
+    if (perSensorErr != nil) {
+        err = Err.New("geometry missing dots_per_sensor");
+        return;
+    }
+
+    if (!perSensorJSON.IsNumber()) {
+        err = Err.New("dots_per_sensor must be a number");
+        return;
+    }
+
+    dots_per_sensor, perSensorErr = perSensorJSON.AsInt();
+
+    if (perSensorErr != nil) {
+        err = Err.New("dots_per_sensor must be an integer");
+        return;
+    }
+
+    if (n_dots <= 0 || dots_per_sensor <= 0) {
+        err = Err.New(
+            "n_dots and dots_per_sensor must be positive"
+        );
+        return;
+    }
+}
+
+
+routine BuildCoupledSensors(
+    int n_dots,
+    int dots_per_sensor
+) -> (
+    Array<CoupledSensor> sensors,
+    Err err
+) {
+    sensors = Array.New();
+    err = nil;
+
+    if (n_dots <= 0) {
+        err = Err.New("n_dots must be greater than zero");
+        return;
+    }
+
+    if (dots_per_sensor <= 0) {
+        err = Err.New("dots_per_sensor must be greater than zero");
+        return;
+    }
+
+    int n_sensors = (n_dots - 1) / dots_per_sensor + 1;
+
+    for s in 0:n_sensors {
+
+        string sensorName = "S" + strings::FromInt(s + 1);
+
+        direction::Gate sensor;
+        Err sensorErr;
+
+        sensor, sensorErr = ConvertToGate(sensorName);
+
+        if (sensorErr != nil) {
+            err = sensorErr;
+            return;
+        }
+
+        Array<direction::Gate> dots = Array.New();
+
+        int firstDot = s * dots_per_sensor;
+        int lastDot = firstDot + dots_per_sensor;
+
+        if (lastDot > n_dots) {
+            lastDot = n_dots;
+        }
+
+        for d in firstDot:lastDot {
+
+            string dotName = "P" + strings::FromInt(d + 1);
+
+            direction::Gate dot;
+            Err dotErr;
+
+            dot, dotErr = ConvertToGate(dotName);
+
+            if (dotErr != nil) {
+                err = dotErr;
+                return;
+            }
+
+            dots.PushBack(dot);
+        }
+
+        CoupledSensor coupled = CoupledSensor.New(
+            dots,
+            sensor
+        );
+
+        sensors.PushBack(coupled);
+    }
+}
+
+routine SaveCoupledSensors(
+    Array<CoupledSensor> sensors
+) -> (
+    bool success,
     Err err
 ) {
     success = false;
     err = nil;
-    start -> load_shuttling_pairs;
 
-    state load_shuttling_pairs{
+    if (!IsConnected()) {
+        err = Err.New(
+            "Cannot save coupled sensors: database is not connected"
+        );
+        return;
+    }
+
+    if (sensors.Size() == 0) {
+        err = Err.New(
+            "Cannot save an empty coupled sensor configuration"
+        );
+        return;
+    }
+
+    for i in 0:sensors.Size() {
+
+        CoupledSensor sensor = sensors.GetIndex(i);
+
+        DeviceCharacteristic characteristic =
+            DeviceCharacteristic.New();
+
+        characteristic.SetName("CoupledSensor");
+        characteristic.SetScope("Shuttling");
+        characteristic.SetValue(sensor.ToJSON());
+
+        // Preserve sensor ordering.
+        characteristic.SetExtra(strings::FromInt(i));
+
+        Insert(characteristic);
+    }
+
+    success = true;
+}
+
+autotuner Bootstrapper(
+    string shuttleConfigPath
+) -> (
+    bool success,
+    Err err
+) {
+    success = false;
+    err = nil;
+
+    // Shared configuration across states.
+    JSON configJSON;
+    start -> initialize;
+
+    state initialize {
+        database::ClearAll():
+        ->load_shuttling_pairs;
+    }
+
+    state load_shuttling_pairs {
         Path path = Path.New(shuttleConfigPath);
+
         if (!path.Exists()) {
-            err = Err.New("Shuttle config file does not exist: " + shuttleConfigPath);
-            terminal;
-        }
-        string fileContents;
-        Err readErr;
-        fileContents, readErr = File.ReadText(path);
-        if (readErr != nil) {
-            err = Err.New("Failed to read shuttle config file: " + readErr.Message());
-            terminal;
-        }
-        JSON json;
-        Err parseErr;
-        json, parseErr = JSON.Parse(fileContents);
-        if (parseErr != nil) {
             err = Err.New(
-                "Failed to parse shuttle config: " + parseErr.Message()
+                "Shuttle config file does not exist: " +
+                shuttleConfigPath
             );
             terminal;
         }
+
+        string fileContents;
+        Err readErr;
+
+        fileContents, readErr = File.ReadText(path);
+
+        if (readErr != nil) {
+            err = Err.New(
+                "Failed to read shuttle config file: " +
+                readErr.Message()
+            );
+            terminal;
+        }
+
+        Err parseErr;
+
+        configJSON, parseErr = JSON.Parse(fileContents);
+
+        if (parseErr != nil) {
+            err = Err.New(
+                "Failed to parse shuttle config: " +
+                parseErr.Message()
+            );
+            terminal;
+        }
+
         Array<MeasurementPoint> measurements;
         Err measurementErr;
-        measurements, measurementErr = ParseMeasurementPoints(json);
+
+        measurements, measurementErr =
+            ParseMeasurementPoints(configJSON);
+
         if (measurementErr != nil) {
             err = measurementErr;
             terminal;
         }
+
         Array<ShuttlingChargePair> pairs;
         Err buildErr;
-        pairs, buildErr = BuildShuttlingChargePairs(measurements);
+
+        pairs, buildErr =
+            BuildShuttlingChargePairs(measurements);
+
         if (buildErr != nil) {
             err = buildErr;
             terminal;
         }
+
         bool saved;
         Err saveErr;
 
-        saved, saveErr = SaveShuttlingPairs(pointPairs);
+        saved, saveErr = SaveShuttlingPairs(pairs);
 
         if (!saved) {
             err = saveErr;
             terminal;
         }
+
         -> load_sensors;
     }
+
     state load_sensors {
-        // TODO: load the sensors
+
+        int n_dots;
+        int dots_per_sensor;
+        Err geometryErr;
+
+        // Geometry is under configJSON.device.geometry.
+        n_dots, dots_per_sensor, geometryErr =
+            ParseSensorGeometry(configJSON);
+
+        if (geometryErr != nil) {
+            err = geometryErr;
+            terminal;
+        }
+
+        Array<CoupledSensor> sensors;
+        Err buildErr;
+
+        sensors, buildErr = BuildCoupledSensors(
+            n_dots,
+            dots_per_sensor
+        );
+
+        if (buildErr != nil) {
+            err = buildErr;
+            terminal;
+        }
+
+        bool saved;
+        Err saveErr;
+
+        saved, saveErr = SaveCoupledSensors(sensors);
+
+        if (!saved) {
+            err = saveErr;
+            terminal;
+        }
+
         -> start_shuttle_sequence;
     }
+
     state start_shuttle_sequence {
+
         success, err = ValidatedShuttleSequence(5000);
+
         -> terminal;
     }
-
 }

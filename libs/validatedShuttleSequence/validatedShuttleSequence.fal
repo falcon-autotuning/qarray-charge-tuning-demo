@@ -244,10 +244,12 @@ struct CoupledSensor{
 
     routine New(
         Array<direction::Gate> dots,
-        direction::Gate sensor,
-    ) -> (CoupledDots coupledDots) {
-        coupledDots._dots = dots;
-        coupledDots._sensor = sensor;
+        direction::Gate sensor
+    ) -> (
+        CoupledSensor coupledSensor
+    ) {
+        coupledSensor._dots = dots;
+        coupledSensor._sensor = sensor;
     }
 
     routine ToJSON() -> (string json) {
@@ -278,9 +280,9 @@ struct CoupledSensor{
         JSON dots_json;
         dots_json, err = root.Get("dots");
 
-        Array<direction::Gate> dots;
+        Array<direction::Gate> dots = Array.New();
 
-        for i in dots_json.Size() {
+        for i in 0:dots_json.Size() {
             JSON dot_json;
             dot_json, err = dots_json.GetIndex(i);
 
