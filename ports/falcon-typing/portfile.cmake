@@ -2,14 +2,20 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO falcon-autotuning/falcon-typing
     REF v${VERSION}
-    SHA512 fb3cf4dcb2ea59d4fdb6d6d9a496ea5ad946f1298645d93953e6b5f2fd8e60e53beec59f74f6830d052a6e3b5e5008d90e07adfef2617b5fac5f7095d175773c
+    SHA512 648abb8296940cd051a0f4656edcea7f239056c2e2f76ccf5f18aa245a44b8ceae2f98101b5ed274ec3c1492ed8b358ec0138fa3577a5033a0f33ca8ce1268d6
 )
+
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
 )
+
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup()
+
+file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
+
 file(INSTALL "${SOURCE_PATH}/LICENSE"
      DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}"
      RENAME copyright)
+
 vcpkg_copy_pdbs()

@@ -1,0 +1,774 @@
+import (
+    "../shuttleSequence/shuttleSequence.fal"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/database@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/error@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/json@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem@v1.2.8"
+ "../validatedShuttleSequence/validatedShuttleSequence.fal"
+) 
+
+routine PointSpecialLoadFromJSON(
+    JSON json
+) -> (
+    point::Point result,
+    Err err
+) {
+    err = nil;
+
+    if (!json.IsObject()) {
+        err = Err.New("Expected JSON object for Point");
+    } else {
+
+        map::Map<connection::Connection, float> coordinates =
+            map::Map.New();
+
+        Array<string> keys = json.Keys();
+
+        for i in 0:keys.Size() {
+
+            if (err == nil) {
+
+                string name = keys.GetIndex(i);
+
+                JSON valueJSON;
+                Err getErr;
+
+                valueJSON, getErr = json.Get(name);
+
+                if (getErr != nil) {
+                    err = Err.New("Failed to read gate " + name);
+                } else if (!valueJSON.IsNumber()) {
+                    err = Err.New(
+                        "Expected numeric voltage for gate " + name
+                    );
+                } else {
+
+                    float voltage;
+                    Err conversionErr;
+
+                    voltage, conversionErr = valueJSON.AsFloat();
+
+                    if (conversionErr != nil) {
+                        err = Err.New(
+                            "Failed to convert voltage for gate " + name
+                        );
+                    } else {
+
+                        connection::Connection gate =
+                            connection::Connection.NewPlungerGate(name);
+
+                        coordinates.Set(gate, voltage);
+                    }
+                }
+            }
+        }
+
+        if (err == nil) {
+
+            symbolUnit::SymbolUnit unit =
+                symbolUnit::SymbolUnit.Volt();
+
+            result = point::Point.NewFromRaw(
+                coordinates,
+                unit
+            );
+        }
+    }
+}
+
+struct MeasurementPoint {
+    string primary;
+    point::Point operatingPoint;
+
+    routine New(
+        string primary,
+        point::Point operatingPoint
+    ) -> (
+        MeasurementPoint result
+    ) {
+        result.primary = primary;
+        result.operatingPoint = operatingPoint;
+    }
+}
+
+routine ParseMeasurementPoints(
+    JSON json
+) -> (
+    Array<MeasurementPoint> measurements,
+    Err err
+) {
+    measurements = Array.New();
+    err = nil;
+
+    if (!json.IsObject()) {
+        err = Err.New("Configuration must be a JSON object");
+    } else {
+
+        JSON pointsJSON;
+        Err getErr;
+
+        pointsJSON, getErr = json.Get("points");
+
+        if (getErr != nil) {
+            err = Err.New("Configuration is missing points");
+        } else if (!pointsJSON.IsArray()) {
+            err = Err.New("Configuration points must be an array");
+        } else {
+
+            for i in 0:pointsJSON.Size() {
+
+                if (err == nil) {
+
+                    JSON elementJSON;
+                    Err elementErr;
+
+                    elementJSON, elementErr =
+                        pointsJSON.GetIndex(i);
+
+                    if (elementErr != nil) {
+                        err = Err.New(
+                            "Failed to read measurement point"
+                        );
+                    } else if (!elementJSON.IsObject()) {
+                        err = Err.New(
+                            "Measurement point must be an object"
+                        );
+                    } else {
+
+                        JSON primaryJSON;
+                        Err primaryErr;
+
+                        primaryJSON, primaryErr =
+                            elementJSON.Get("primary_gate");
+
+                        if (primaryErr != nil) {
+                            err = Err.New(
+                                "Measurement point missing primary_gate"
+                            );
+                        } else {
+
+                            string primaryName;
+                            Err nameErr;
+
+                            primaryName, nameErr =
+                                primaryJSON.AsString();
+
+                            if (nameErr != nil) {
+                                err = Err.New(
+                                    "primary_gate must be a string"
+                                );
+                            } else {
+
+                                JSON pointJSON;
+                                Err pointErr;
+
+                                pointJSON, pointErr =
+                                    elementJSON.Get("point");
+
+                                if (pointErr != nil) {
+                                    err = Err.New(
+                                        "Measurement point missing point"
+                                    );
+                                } else {
+
+                                    point::Point operatingPoint;
+                                    Err conversionErr;
+
+                                    operatingPoint, conversionErr =
+                                        PointSpecialLoadFromJSON(pointJSON);
+
+                                    if (conversionErr != nil) {
+                                        err = conversionErr;
+                                    } else {
+
+                                        MeasurementPoint measurement =
+                                            MeasurementPoint.New(
+                                                primaryName,
+                                                operatingPoint
+                                            );
+
+                                        measurements.PushBack(measurement);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+routine ConvertToGate(
+    string name
+) -> (
+    direction::Gate gate,
+    Err err
+) {
+    gate = nil;
+
+    Array<string> args = Array.New();
+    args.PushBack(name);
+
+    err = Err.New(
+        strings::Format(
+            "No DC voltage source knob found for gate '{}'",
+            args
+        )
+    );
+
+    // Request available instrument ports.
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+
+    knobs, meters, settings = RequestPortPayload(5000);
+
+    // Search only control knobs.
+    for i in 0:knobs.Size() {
+
+        instrumentPort::InstrumentPort port =
+            knobs.GetIndex(i);
+
+        if (
+            gate == nil &&
+            port.InstrumentType().IsDcVoltageSource() &&
+            port.PsuedoName().Name() == name
+        ) {
+            gate = direction::Gate.New(port);
+            err = nil;
+        }
+    }
+}
+
+routine BuildShuttlingChargePairs(
+    Array<MeasurementPoint> measurements
+) -> (
+    Array<ShuttlingChargePair> pairs,
+    Err err
+) {
+    pairs = Array.New();
+    err = nil;
+
+    int count = measurements.Size();
+
+    if (count == 0) {
+        err = Err.New(
+            "Cannot construct shuttling pairs from empty measurements"
+        );
+    } else if ((count / 2) * 2 != count) {
+        err = Err.New(
+            "Shuttling measurements must contain an even number of points"
+        );
+    } else {
+
+        MeasurementPoint first = measurements.GetIndex(0);
+
+        direction::Gate initialGate;
+        Err gateErr;
+
+        initialGate, gateErr = ConvertToGate(first.primary);
+
+        if (gateErr != nil) {
+            err = gateErr;
+        } else {
+
+            ShuttlingChargePair initial =
+                ShuttlingChargePair.New(
+                    initialGate,
+                    nil,
+                    first.operatingPoint
+                );
+
+            pairs.PushBack(initial);
+
+            int pairCount = count / 2;
+
+            for i in 0:pairCount {
+
+                if (err == nil) {
+
+                    int throughIndex = 2 * i + 1;
+                    int beforeIndex = throughIndex + 1;
+
+                    MeasurementPoint current =
+                        measurements.GetIndex(throughIndex);
+
+                    point::Point throughPrevious =
+                        current.operatingPoint;
+
+                    point::Point beforeNext = nil;
+
+                    if (beforeIndex < count) {
+
+                        MeasurementPoint next =
+                            measurements.GetIndex(beforeIndex);
+
+                        beforeNext = next.operatingPoint;
+                    }
+
+                    direction::Gate currentGate;
+                    Err currentGateErr;
+
+                    currentGate, currentGateErr =
+                        ConvertToGate(current.primary);
+
+                    if (currentGateErr != nil) {
+                        err = currentGateErr;
+                    } else {
+
+                        ShuttlingChargePair pair =
+                            ShuttlingChargePair.New(
+                                currentGate,
+                                throughPrevious,
+                                beforeNext
+                            );
+
+                        pairs.PushBack(pair);
+                    }
+                }
+            }
+        }
+    }
+}
+
+routine SaveShuttlingPairs(
+    Array<ShuttlingChargePair> pointPairs
+) -> (
+    bool success,
+    Err err
+) {
+    success = false;
+    err = nil;
+
+    if (!IsConnected()) {
+        err = Err.New(
+            "Cannot save shuttling pairs: database is not connected"
+        );
+    } else if (pointPairs.Size() == 0) {
+        err = Err.New(
+            "Cannot save an empty shuttling sequence"
+        );
+    } else {
+
+        for i in 0:pointPairs.Size() {
+
+            ShuttlingChargePair pair =
+                pointPairs.GetIndex(i);
+
+            DeviceCharacteristic characteristic =
+                DeviceCharacteristic.New();
+
+            characteristic.SetName("ShuttlingPair");
+            characteristic.SetScope("Shuttling");
+            characteristic.SetValue(pair.ToJSON());
+
+            characteristic.SetExtra(
+                strings::FromInt(i)
+            );
+
+            Insert(characteristic);
+        }
+
+        success = true;
+    }
+}
+
+routine ParseSensorGeometry(
+    JSON json
+) -> (
+    int n_dots,
+    int dots_per_sensor,
+    Err err
+) {
+    n_dots = 0;
+    dots_per_sensor = 0;
+    err = nil;
+
+    JSON device;
+    JSON geometry;
+    JSON dotsJSON;
+    JSON perSensorJSON;
+
+    if (!json.IsObject()) {
+        err = Err.New(
+            "Device configuration must be an object"
+        );
+    }
+
+    if (err == nil) {
+
+        Err deviceErr;
+
+        device, deviceErr = json.Get("device");
+
+        if (deviceErr != nil) {
+            err = Err.New("Configuration missing device");
+        } else if (!device.IsObject()) {
+            err = Err.New("device must be an object");
+        }
+    }
+
+    if (err == nil) {
+
+        Err geometryErr;
+
+        geometry, geometryErr = device.Get("geometry");
+
+        if (geometryErr != nil) {
+            err = Err.New(
+                "Device configuration missing geometry"
+            );
+        } else if (!geometry.IsObject()) {
+            err = Err.New("geometry must be an object");
+        }
+    }
+
+    if (err == nil) {
+
+        Err dotsErr;
+
+        dotsJSON, dotsErr = geometry.Get("n_dots");
+
+        if (dotsErr != nil) {
+            err = Err.New("geometry missing n_dots");
+        } else if (!dotsJSON.IsNumber()) {
+            err = Err.New("n_dots must be a number");
+        } else {
+
+            n_dots, dotsErr = dotsJSON.AsInt();
+
+            if (dotsErr != nil) {
+                err = Err.New("n_dots must be an integer");
+            }
+        }
+    }
+
+    if (err == nil) {
+
+        Err perSensorErr;
+
+        perSensorJSON, perSensorErr =
+            geometry.Get("dots_per_sensor");
+
+        if (perSensorErr != nil) {
+            err = Err.New(
+                "geometry missing dots_per_sensor"
+            );
+        } else if (!perSensorJSON.IsNumber()) {
+            err = Err.New(
+                "dots_per_sensor must be a number"
+            );
+        } else {
+
+            dots_per_sensor, perSensorErr =
+                perSensorJSON.AsInt();
+
+            if (perSensorErr != nil) {
+                err = Err.New(
+                    "dots_per_sensor must be an integer"
+                );
+            }
+        }
+    }
+
+    if (err == nil) {
+
+        if (n_dots <= 0 || dots_per_sensor <= 0) {
+            err = Err.New(
+                "n_dots and dots_per_sensor must be positive"
+            );
+        }
+    }
+}
+
+routine BuildCoupledSensors(
+    int n_dots,
+    int dots_per_sensor
+) -> (
+    Array<CoupledSensor> sensors,
+    Err err
+) {
+    sensors = Array.New();
+    err = nil;
+
+    if (n_dots <= 0) {
+        err = Err.New(
+            "n_dots must be greater than zero"
+        );
+    } else if (dots_per_sensor <= 0) {
+        err = Err.New(
+            "dots_per_sensor must be greater than zero"
+        );
+    } else {
+
+        int n_sensors =
+            (n_dots - 1) / dots_per_sensor + 1;
+
+        for s in 0:n_sensors {
+
+            if (err == nil) {
+
+                string sensorName =
+                    "S" + strings::FromInt(s + 1);
+
+                direction::Gate sensor;
+                Err sensorErr;
+
+                sensor, sensorErr =
+                    ConvertToGate(sensorName);
+
+                if (sensorErr != nil) {
+                    err = sensorErr;
+                } else {
+
+                    Array<direction::Gate> dots =
+                        Array.New();
+
+                    int firstDot =
+                        s * dots_per_sensor;
+
+                    int lastDot =
+                        firstDot + dots_per_sensor;
+
+                    if (lastDot > n_dots) {
+                        lastDot = n_dots;
+                    }
+
+                    for d in firstDot:lastDot {
+
+                        if (err == nil) {
+
+                            string dotName =
+                                "P" + strings::FromInt(d + 1);
+
+                            direction::Gate dot;
+                            Err dotErr;
+
+                            dot, dotErr =
+                                ConvertToGate(dotName);
+
+                            if (dotErr != nil) {
+                                err = dotErr;
+                            } else {
+                                dots.PushBack(dot);
+                            }
+                        }
+                    }
+
+                    if (err == nil) {
+
+                        CoupledSensor coupled =
+                            CoupledSensor.New(
+                                dots,
+                                sensor
+                            );
+
+                        sensors.PushBack(coupled);
+                    }
+                }
+            }
+        }
+    }
+}
+
+routine SaveCoupledSensors(
+    Array<CoupledSensor> sensors
+) -> (
+    bool success,
+    Err err
+) {
+    success = false;
+    err = nil;
+
+    if (!IsConnected()) {
+        err = Err.New(
+            "Cannot save coupled sensors: database is not connected"
+        );
+    } else if (sensors.Size() == 0) {
+        err = Err.New(
+            "Cannot save an empty coupled sensor configuration"
+        );
+    } else {
+
+        for i in 0:sensors.Size() {
+
+            CoupledSensor sensor =
+                sensors.GetIndex(i);
+
+            DeviceCharacteristic characteristic =
+                DeviceCharacteristic.New();
+
+            characteristic.SetName("CoupledSensor");
+            characteristic.SetScope("Shuttling");
+            characteristic.SetValue(sensor.ToJSON());
+
+            characteristic.SetExtra(
+                strings::FromInt(i)
+            );
+
+            Insert(characteristic);
+        }
+
+        success = true;
+    }
+}
+
+routine LoadBootstrapConfiguration(
+    string configPath
+) -> (
+    JSON config,
+    Err err
+) {
+    err = nil;
+
+    Path path = Path.New(configPath);
+
+    if (!path.Exists()) {
+        err = Err.New(
+            "Shuttle config file does not exist: " +
+            configPath
+        );
+    } else {
+
+        string contents;
+        Err readErr;
+
+        contents, readErr = File.ReadText(path);
+
+        if (readErr != nil) {
+            err = Err.New(
+                "Failed to read shuttle config file: " +
+                readErr.Message()
+            );
+        } else {
+
+            config, err = JSON.Parse(contents);
+
+            if (err != nil) {
+                err = Err.New(
+                    "Failed to parse shuttle config: " +
+                    err.Message()
+                );
+            }
+        }
+    }
+}
+
+autotuner Bootstrapper(
+    string shuttleConfigPath
+) -> (
+    bool success,
+    Err err
+) {
+    success = false;
+    err = nil;
+
+    // Shared configuration across states.
+    JSON configJSON;
+    start -> initialize;
+
+    state initialize {
+        database::ClearAll();
+        -> load_shuttling_pairs;
+    }
+
+    state load_shuttling_pairs {
+
+        Err loadErr;
+
+        configJSON, loadErr =
+            LoadBootstrapConfiguration(shuttleConfigPath);
+
+        if (loadErr != nil) {
+            err = loadErr;
+            terminal;
+        }
+
+        Array<MeasurementPoint> measurements;
+        Err measurementErr;
+
+        measurements, measurementErr =
+            ParseMeasurementPoints(configJSON);
+
+        if (measurementErr != nil) {
+            err = measurementErr;
+            terminal;
+        }
+
+        Array<ShuttlingChargePair> pairs;
+        Err buildErr;
+
+        pairs, buildErr =
+            BuildShuttlingChargePairs(measurements);
+
+        if (buildErr != nil) {
+            err = buildErr;
+            terminal;
+        }
+
+        bool saved;
+        Err saveErr;
+
+        saved, saveErr = SaveShuttlingPairs(pairs);
+
+        if (!saved) {
+            err = saveErr;
+            terminal;
+        }
+
+        -> load_sensors;
+    }
+
+    state load_sensors {
+
+        int n_dots;
+        int dots_per_sensor;
+        Err geometryErr;
+
+        // Geometry is under configJSON.device.geometry.
+        n_dots, dots_per_sensor, geometryErr =
+            ParseSensorGeometry(configJSON);
+
+        if (geometryErr != nil) {
+            err = geometryErr;
+            terminal;
+        }
+
+        Array<CoupledSensor> sensors;
+        Err buildErr;
+
+        sensors, buildErr = BuildCoupledSensors(
+            n_dots,
+            dots_per_sensor
+        );
+
+        if (buildErr != nil) {
+            err = buildErr;
+            terminal;
+        }
+
+        bool saved;
+        Err saveErr;
+
+        saved, saveErr = SaveCoupledSensors(sensors);
+
+        if (!saved) {
+            err = saveErr;
+            terminal;
+        }
+
+        -> start_shuttle_sequence;
+    }
+
+    state start_shuttle_sequence {
+
+        success, err = ValidatedShuttleSequence(5000);
+
+        -> terminal;
+    }
+}

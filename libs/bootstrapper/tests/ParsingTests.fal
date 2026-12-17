@@ -1,0 +1,260 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+autotuner BootstrapperPointParsingTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_valid_single_gate(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"P1\":-0.25}");
+        point::Point result; Err err;
+        result, err = PointSpecialLoadFromJSON(input);
+        Error e = t.ExpectTrue(err == nil, "Single numeric gate parses");
+        -> __end(runner, t);
+    }
+
+    state test_valid_multiple_gates(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"P1\":0,\"P2\":0.5,\"P3\":-1.25}");
+        point::Point result; Err err;
+        result, err = PointSpecialLoadFromJSON(input);
+        Error e = t.ExpectTrue(err == nil, "Multiple numeric gates parse");
+        -> __end(runner, t);
+    }
+
+    state test_empty_object(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewObject();
+        point::Point result; Err err;
+        result, err = PointSpecialLoadFromJSON(input);
+        Error e = t.ExpectTrue(err == nil, "Empty coordinate object is accepted");
+        -> __end(runner, t);
+    }
+
+    state test_non_object(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewArray();
+        point::Point result; Err err;
+        result, err = PointSpecialLoadFromJSON(input);
+        Error e = t.ExpectStrEq("Expected JSON object for Point", err.Message(), "Non-object point rejected");
+        -> __end(runner, t);
+    }
+
+    state test_non_numeric_voltage(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"P1\":\"bad\"}");
+        point::Point result; Err err;
+        result, err = PointSpecialLoadFromJSON(input);
+        Error e = t.ExpectStrEq("Expected numeric voltage for gate P1", err.Message(), "String voltage rejected");
+        -> __end(runner, t);
+    }
+}
+
+autotuner BootstrapperMeasurementParsingTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_valid_measurements(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[{\"primary_gate\":\"P1\",\"point\":{\"P1\":0.1}},{\"primary_gate\":\"P2\",\"point\":{\"P2\":-0.2}}]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e1 = t.ExpectTrue(err == nil, "Valid measurement array parses");
+        Error e2 = t.ExpectTrue(result.Size() == 2, "Two measurements preserved");
+        Error e3 = t.ExpectStrEq("P1", result.GetIndex(0).primary, "First primary preserved");
+        Error e4 = t.ExpectStrEq("P2", result.GetIndex(1).primary, "Second primary preserved");
+        -> __end(runner, t);
+    }
+
+    state test_empty_points(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e1 = t.ExpectTrue(err == nil, "Empty points is valid");
+        Error e2 = t.ExpectTrue(result.Size() == 0, "Empty points remains empty");
+        -> __end(runner, t);
+    }
+
+    state test_root_not_object(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewArray();
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Configuration must be a JSON object", err.Message(), "Root type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_points(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewObject();
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Configuration is missing points", err.Message(), "Missing points rejected");
+        -> __end(runner, t);
+    }
+
+    state test_points_not_array(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":{}}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Configuration points must be an array", err.Message(), "Points type checked");
+        -> __end(runner, t);
+    }
+
+    state test_element_not_object(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[42]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Measurement point must be an object", err.Message(), "Element type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_primary(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[{\"point\":{}}]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Measurement point missing primary_gate", err.Message(), "Missing primary rejected");
+        -> __end(runner, t);
+    }
+
+    state test_primary_wrong_type(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[{\"primary_gate\":12,\"point\":{}}]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("primary_gate must be a string", err.Message(), "Primary type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_point(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[{\"primary_gate\":\"P1\"}]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Measurement point missing point", err.Message(), "Missing point rejected");
+        -> __end(runner, t);
+    }
+
+    state test_invalid_point(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"points\":[{\"primary_gate\":\"P1\",\"point\":{\"P1\":false}}]}");
+        Array<MeasurementPoint> result; Err err;
+        result, err = ParseMeasurementPoints(input);
+        Error e = t.ExpectStrEq("Expected numeric voltage for gate P1", err.Message(), "Nested point error propagated");
+        -> __end(runner, t);
+    }
+}
+
+autotuner BootstrapperGeometryParsingTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_valid_geometry(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":7,\"dots_per_sensor\":3}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e1 = t.ExpectTrue(err == nil, "Valid geometry accepted");
+        Error e2 = t.ExpectTrue(dots == 7, "Dot count preserved");
+        Error e3 = t.ExpectTrue(perSensor == 3, "Sensor grouping preserved");
+        -> __end(runner, t);
+    }
+
+    state test_root_not_object(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewArray();
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("Device configuration must be an object", err.Message(), "Root type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_device(TestRunner runner, TestContext t) {
+        JSON input = JSON.NewObject();
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("Configuration missing device", err.Message(), "Missing device rejected");
+        -> __end(runner, t);
+    }
+
+    state test_device_not_object(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":12}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("device must be an object", err.Message(), "Device type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_geometry(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("Device configuration missing geometry", err.Message(), "Missing geometry rejected");
+        -> __end(runner, t);
+    }
+
+    state test_geometry_not_object(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":[]}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("geometry must be an object", err.Message(), "Geometry type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_dots(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"dots_per_sensor\":2}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("geometry missing n_dots", err.Message(), "Missing dots rejected");
+        -> __end(runner, t);
+    }
+
+    state test_dots_not_number(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":\"six\",\"dots_per_sensor\":2}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("n_dots must be a number", err.Message(), "Dot type checked");
+        -> __end(runner, t);
+    }
+
+    state test_missing_per_sensor(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":6}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("geometry missing dots_per_sensor", err.Message(), "Missing grouping rejected");
+        -> __end(runner, t);
+    }
+
+    state test_per_sensor_not_number(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":6,\"dots_per_sensor\":\"three\"}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("dots_per_sensor must be a number", err.Message(), "Grouping type checked");
+        -> __end(runner, t);
+    }
+
+    state test_zero_dots(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":0,\"dots_per_sensor\":2}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("n_dots and dots_per_sensor must be positive", err.Message(), "Zero dots rejected");
+        -> __end(runner, t);
+    }
+
+    state test_negative_per_sensor(TestRunner runner, TestContext t) {
+        JSON input; Err parseErr;
+        input, parseErr = JSON.Parse("{\"device\":{\"geometry\":{\"n_dots\":6,\"dots_per_sensor\":-1}}}");
+        int dots; int perSensor; Err err;
+        dots, perSensor, err = ParseSensorGeometry(input);
+        Error e = t.ExpectStrEq("n_dots and dots_per_sensor must be positive", err.Message(), "Negative grouping rejected");
+        -> __end(runner, t);
+    }
+}

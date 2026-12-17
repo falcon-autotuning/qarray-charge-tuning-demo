@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "configuration.schema.json",
+  "title": "QArray Configuration",
+  "description": "Configuration containing a simulated quantum dot device and an array of operating points with associated 2D measurement configurations.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "device",
+    "points"
+  ],
+  "properties": {
+    "device": {
+      "$ref": "device.schema.json"
+    },
+    "points": {
+      "type": "array",
+      "description": "Collection of operating points and their associated static cache configurations.",
+      "items": {
+        "$ref": "#/$defs/MeasurementPoint"
+      },
+      "default": []
+    }
+  },
+  "$defs": {
+    "MeasurementPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "static_cache",
+        "point",
+        "primary_gate"
+      ],
+      "properties": {
+        "primary_gate": {
+          "type": "string",
+          "description": "Name of the primary gate associated with this operating point."
+        },
+        "static_cache": {
+          "$ref": "static-cache.schema.json"
+        },
+        "point": {
+          "$ref": "static-cache.schema.json#/$defs/Point",
+          "description": "Operating point in gate-voltage space."
+        }
+      }
+    }
+  }
+}
