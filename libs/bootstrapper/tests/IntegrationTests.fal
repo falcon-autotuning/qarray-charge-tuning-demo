@@ -1,0 +1,23 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+// Isolated failure-path smoke test. This override is deliberately defined
+// after the import, matching the test technique used by the project.
+// Requires confirmation that Falcon resolves this symbol over the import.
+routine LoadBootstrapConfiguration(string path) -> (JSON config, Err err) {
+    config = JSON.NewObject();
+    err = Err.New("mock configuration loading failed");
+}
+
+autotuner BootstrapperLoadFailureTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_load_failure(TestRunner runner, TestContext t) {
+        bool success; Err err;
+        success, err = Bootstrapper("ignored-by-mock.json");
+        Error e1 = t.ExpectFalse(success, "Bootstrapper fails when config load fails");
+        Error e2 = t.ExpectStrEq("mock configuration loading failed", err.Message(), "Load error propagates");
+        -> __end(runner, t);
+    }
+}

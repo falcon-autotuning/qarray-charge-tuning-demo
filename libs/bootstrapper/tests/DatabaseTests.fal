@@ -1,0 +1,37 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+// These tests use the real database. Run against a disposable test database only.
+// They intentionally do not redefine Insert/IsConnected: verifying persisted
+// fields requires observing the actual storage path, not just a success flag.
+
+autotuner BootstrapperDatabaseTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_empty_pairs(TestRunner runner, TestContext t) {
+        Array<ShuttlingChargePair> pairs = Array.New();
+        bool ok; Err err;
+        ok, err = SaveShuttlingPairs(pairs);
+        if (IsConnected()) {
+            Error e1 = t.ExpectFalse(ok, "Empty shuttling pairs rejected");
+            Error e2 = t.ExpectStrEq("Cannot save an empty shuttling sequence", err.Message(), "Empty pair error");
+        } else {
+            Error e = t.ExpectStrEq("Cannot save shuttling pairs: database is not connected", err.Message(), "Disconnected error has precedence");
+        }
+        -> __end(runner, t);
+    }
+
+    state test_empty_sensors(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors = Array.New();
+        bool ok; Err err;
+        ok, err = SaveCoupledSensors(sensors);
+        if (IsConnected()) {
+            Error e1 = t.ExpectFalse(ok, "Empty sensors rejected");
+            Error e2 = t.ExpectStrEq("Cannot save an empty coupled sensor configuration", err.Message(), "Empty sensor error");
+        } else {
+            Error e = t.ExpectStrEq("Cannot save coupled sensors: database is not connected", err.Message(), "Disconnected error has precedence");
+        }
+        -> __end(runner, t);
+    }
+}

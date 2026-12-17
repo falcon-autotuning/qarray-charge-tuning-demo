@@ -1,0 +1,152 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+// Test override: exercise name resolution without instrument-hub access.
+routine ConvertToGate(string name) -> (direction::Gate gate, Err err) {
+    gate = nil;
+    err = nil;
+    if (name == "MISSING" || name == "P4" || name == "S3") {
+        err = Err.New("Missing mock gate " + name);
+    } else {
+        connection::Connection conn = connection::Connection.NewPlungerGate(name);
+        instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+            name, conn, symbolUnit::SymbolUnit.Volt(), "test gate", "",
+            instrumentPort::Instrument.NewDcVoltageSource()
+        );
+        gate = direction::Gate.New(port);
+    }
+}
+
+autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_empty_measurements(TestRunner runner, TestContext t) {
+        Array<MeasurementPoint> points = Array.New();
+        Array<ShuttlingChargePair> pairs; Err err;
+        pairs, err = BuildShuttlingChargePairs(points);
+        Error e = t.ExpectStrEq("Cannot construct shuttling pairs from empty measurements", err.Message(), "Empty input rejected");
+        -> __end(runner, t);
+    }
+
+    state test_odd_measurements(TestRunner runner, TestContext t) {
+        Array<MeasurementPoint> points = Array.New();
+        point::Point p = nil;
+        points.PushBack(MeasurementPoint.New("P1", p));
+        Array<ShuttlingChargePair> pairs; Err err;
+        pairs, err = BuildShuttlingChargePairs(points);
+        Error e = t.ExpectStrEq("Shuttling measurements must contain an even number of points", err.Message(), "Odd count rejected");
+        -> __end(runner, t);
+    }
+
+    state test_missing_initial_gate(TestRunner runner, TestContext t) {
+        Array<MeasurementPoint> points = Array.New();
+        point::Point p = nil;
+        points.PushBack(MeasurementPoint.New("MISSING", p));
+        points.PushBack(MeasurementPoint.New("P2", p));
+        Array<ShuttlingChargePair> pairs; Err err;
+        pairs, err = BuildShuttlingChargePairs(points);
+        Error e = t.ExpectStrEq("Missing mock gate MISSING", err.Message(), "Initial resolution error propagated");
+        -> __end(runner, t);
+    }
+
+    state test_missing_later_gate(TestRunner runner, TestContext t) {
+        Array<MeasurementPoint> points = Array.New();
+        point::Point p = nil;
+        points.PushBack(MeasurementPoint.New("P1", p));
+        points.PushBack(MeasurementPoint.New("MISSING", p));
+        Array<ShuttlingChargePair> pairs; Err err;
+        pairs, err = BuildShuttlingChargePairs(points);
+        Error e = t.ExpectStrEq("Missing mock gate MISSING", err.Message(), "Later resolution error propagated");
+        -> __end(runner, t);
+    }
+}
+
+autotuner BootstrapperSensorConstructionTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_zero_dots(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(0, 2);
+        Error e = t.ExpectStrEq("n_dots must be greater than zero", err.Message(), "Zero dots rejected");
+        -> __end(runner, t);
+    }
+
+    state test_negative_dots(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(-1, 2);
+        Error e = t.ExpectStrEq("n_dots must be greater than zero", err.Message(), "Negative dots rejected");
+        -> __end(runner, t);
+    }
+
+    state test_zero_grouping(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(4, 0);
+        Error e = t.ExpectStrEq("dots_per_sensor must be greater than zero", err.Message(), "Zero grouping rejected");
+        -> __end(runner, t);
+    }
+
+    state test_negative_grouping(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(4, -1);
+        Error e = t.ExpectStrEq("dots_per_sensor must be greater than zero", err.Message(), "Negative grouping rejected");
+        -> __end(runner, t);
+    }
+
+    state test_single_dot(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(1, 1);
+        Error e1 = t.ExpectTrue(err == nil, "One dot resolves");
+        Error e2 = t.ExpectTrue(sensors.Size() == 1, "One sensor constructed");
+        CoupledSensor c = sensors.GetIndex(0);
+        Error e3 = t.ExpectStrEq("S1", c._sensor.Name(), "Correct sensor name");
+        Error e4 = t.ExpectTrue(c._dots.Size() == 1, "One coupled dot");
+        Error e5 = t.ExpectStrEq("P1", c._dots.GetIndex(0).Name(), "Correct dot name");
+        -> __end(runner, t);
+    }
+
+    state test_exact_grouping(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(3, 3);
+        Error e1 = t.ExpectTrue(err == nil, "Exact group resolves");
+        Error e2 = t.ExpectTrue(sensors.Size() == 1, "Exact group uses one sensor");
+        CoupledSensor c = sensors.GetIndex(0);
+        Error e3 = t.ExpectTrue(c._dots.Size() == 3, "Three coupled dots");
+        Error e4 = t.ExpectStrEq("P1", c._dots.GetIndex(0).Name(), "First dot");
+        Error e5 = t.ExpectStrEq("P2", c._dots.GetIndex(1).Name(), "Second dot");
+        Error e6 = t.ExpectStrEq("P3", c._dots.GetIndex(2).Name(), "Third dot");
+        -> __end(runner, t);
+    }
+
+    state test_partial_last_sensor(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(3, 2);
+        Error e1 = t.ExpectTrue(err == nil, "Partial last sensor succeeds");
+        Error e2 = t.ExpectTrue(sensors.Size() == 2, "Two sensors constructed");
+        CoupledSensor a = sensors.GetIndex(0);
+        CoupledSensor b = sensors.GetIndex(1);
+        Error e3 = t.ExpectStrEq("S1", a._sensor.Name(), "First sensor");
+        Error e4 = t.ExpectStrEq("S2", b._sensor.Name(), "Second sensor");
+        Error e5 = t.ExpectTrue(a._dots.Size() == 2, "First group has two dots");
+        Error e6 = t.ExpectTrue(b._dots.Size() == 1, "Last group has one dot");
+        Error e7 = t.ExpectStrEq("P1", a._dots.GetIndex(0).Name(), "First group P1");
+        Error e8 = t.ExpectStrEq("P2", a._dots.GetIndex(1).Name(), "First group P2");
+        Error e9 = t.ExpectStrEq("P3", b._dots.GetIndex(0).Name(), "Second group P3");
+        -> __end(runner, t);
+    }
+
+    state test_missing_plunger(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(4, 2);
+        Error e = t.ExpectStrEq("Missing mock gate P4", err.Message(), "Missing plunger propagated");
+        -> __end(runner, t);
+    }
+
+    state test_missing_sensor(TestRunner runner, TestContext t) {
+        Array<CoupledSensor> sensors; Err err;
+        sensors, err = BuildCoupledSensors(3, 1);
+        Error e = t.ExpectStrEq("Missing mock gate S3", err.Message(), "Missing later sensor propagated");
+        -> __end(runner, t);
+    }
+}

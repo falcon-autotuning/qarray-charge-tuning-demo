@@ -1,0 +1,40 @@
+
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+// Run from the repository directory containing tests/fixtures.
+// The directory read test relies on File.ReadText(directory) returning Err.
+
+autotuner BootstrapperFileTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_missing_file(TestRunner runner, TestContext t) {
+        JSON config; Err err;
+        config, err = LoadBootstrapConfiguration("tests/fixtures/does-not-exist-bootstrap.json");
+        Error e = t.ExpectStrEq("Shuttle config file does not exist: tests/fixtures/does-not-exist-bootstrap.json", err.Message(), "Missing file reported");
+        -> __end(runner, t);
+    }
+
+    state test_valid_file(TestRunner runner, TestContext t) {
+        JSON config; Err err;
+        config, err = LoadBootstrapConfiguration("tests/fixtures/bootstrap-valid.json");
+        Error e1 = t.ExpectTrue(err == nil, "Valid configuration loads");
+        Error e2 = t.ExpectTrue(config.IsObject(), "Loaded root is an object");
+        -> __end(runner, t);
+    }
+
+    state test_invalid_json(TestRunner runner, TestContext t) {
+        JSON config; Err err;
+        config, err = LoadBootstrapConfiguration("tests/fixtures/bootstrap-malformed.json");
+        Error e = t.ExpectTrue(err != nil, "Malformed JSON rejected");
+        -> __end(runner, t);
+    }
+
+    state test_read_directory(TestRunner runner, TestContext t) {
+        JSON config; Err err;
+        config, err = LoadBootstrapConfiguration("tests/fixtures");
+        Error e = t.ExpectTrue(err != nil, "Directory cannot be loaded as text file");
+        -> __end(runner, t);
+    }
+}

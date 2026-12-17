@@ -1,0 +1,130 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../bootstrapper.fal";
+
+routine FindSavedCoupledSensor(
+    Array<DeviceCharacteristic> matches,
+    string expectedJSON,
+    string expectedExtra
+) -> (
+    DeviceCharacteristic characteristic,
+    bool found
+) {
+    found = false;
+
+    for i in 0:matches.Size() {
+
+        if (!found) {
+
+            DeviceCharacteristic current =
+                matches.GetIndex(i);
+
+            if (
+                current.GetValue() == expectedJSON &&
+                current.GetExtra() == expectedExtra
+            ) {
+                characteristic = current;
+                found = true;
+            }
+        }
+    }
+}
+
+// Integration test: requires a connected, isolated test database.
+// Does not call ClearAll. Run against a disposable database because Save* appends.
+
+autotuner BootstrapperDatabaseRoundTripTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_sensor_record_roundtrip(TestRunner runner, TestContext t) {
+        Error e0 = t.ExpectTrue(IsConnected(), "Test database connected");
+        if (IsConnected()) {
+            connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
+            connection::Connection p2 = connection::Connection.NewPlungerGate("P2");
+            connection::Connection s1 = connection::Connection.NewPlungerGate("S1");
+            instrumentPort::InstrumentPort port1 = instrumentPort::InstrumentPort.NewKnob("P1", p1, symbolUnit::SymbolUnit.Volt(), "test", "", instrumentPort::Instrument.NewDcVoltageSource());
+            instrumentPort::InstrumentPort port2 = instrumentPort::InstrumentPort.NewKnob("P2", p2, symbolUnit::SymbolUnit.Volt(), "test", "", instrumentPort::Instrument.NewDcVoltageSource());
+            instrumentPort::InstrumentPort sensorPort = instrumentPort::InstrumentPort.NewKnob("S1", s1, symbolUnit::SymbolUnit.Volt(), "test", "", instrumentPort::Instrument.NewDcVoltageSource());
+            Array<direction::Gate> dots = Array.New();
+            dots.PushBack(direction::Gate.New(port1));
+            dots.PushBack(direction::Gate.New(port2));
+            CoupledSensor sensor = CoupledSensor.New(dots, direction::Gate.New(sensorPort));
+            Array<CoupledSensor> sensors = Array.New();
+            sensors.PushBack(sensor);
+            bool saved; Err err;
+            saved, err = SaveCoupledSensors(sensors);
+            Error e1 = t.ExpectTrue(saved, "Sensor save succeeds");
+            Error e2 = t.ExpectTrue(err == nil, "No save error");
+            DeviceCharacteristicQuery query = DeviceCharacteristicQuery.New();
+            query.SetName("CoupledSensor");
+            query.SetScope("Shuttling");
+            Array<DeviceCharacteristic> matches = GetByQuery(query);
+            DeviceCharacteristic characteristic;
+            bool found;
+
+            characteristic, found = FindSavedCoupledSensor(
+                matches,
+                sensor.ToJSON(),
+                "0"
+            );
+
+            Error e3 = t.ExpectTrue(
+                found,
+                "Inserted sensor record can be queried"
+            );
+
+            if (found) {
+
+                Error e4 = t.ExpectStrEq(
+                    "CoupledSensor",
+                    characteristic.GetName(),
+                    "Persisted name"
+                );
+
+                Error e5 = t.ExpectStrEq(
+                    "Shuttling",
+                    characteristic.GetScope(),
+                    "Persisted scope"
+                );
+
+                Error e6 = t.ExpectStrEq(
+                    "0",
+                    characteristic.GetExtra(),
+                    "Persisted index"
+                );
+
+                CoupledSensor restored =
+                    CoupledSensor.NewFromJSON(
+                        characteristic.GetValue()
+                    );
+
+                Error e7 = t.ExpectStrEq(
+                    "S1",
+                    restored._sensor.Name(),
+                    "Sensor roundtrip"
+                );
+
+                Error e8 = t.ExpectTrue(
+                    restored._dots.Size() == 2,
+                    "Dot count roundtrip"
+                );
+
+                if (restored._dots.Size() == 2) {
+
+                    Error e9 = t.ExpectStrEq(
+                        "P1",
+                        restored._dots.GetIndex(0).Name(),
+                        "First dot roundtrip"
+                    );
+
+                    Error e10 = t.ExpectStrEq(
+                        "P2",
+                        restored._dots.GetIndex(1).Name(),
+                        "Second dot roundtrip"
+                    );
+                }
+            }
+        }
+        -> __end(runner, t);
+    }
+}

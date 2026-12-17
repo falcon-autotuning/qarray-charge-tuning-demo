@@ -186,39 +186,43 @@ routine ConfirmTransitionPair(
 }
 
 routine ValidateUniqueTransitions(
-    Array<MeasuredSensorTransitions> sensorTransitions,
+    Array<MeasuredSensorTransitions> sensorTransitions
 ) -> (
     bool success,
-    Err err,
+    Err err
 ) {
-
     success = true;
     err = nil;
 
     for i in 0:sensorTransitions.Size() {
 
-        direction::Gate sensorI =
-            sensorTransitions.GetIndex(i).Sensor();
+        if (success) {
 
-        for j in (i + 1):sensorTransitions.Size() {
+            direction::Gate sensorI =
+                sensorTransitions.GetIndex(i).Sensor();
 
-            direction::Gate sensorJ =
-                sensorTransitions.GetIndex(j).Sensor();
+            for j in (i + 1):sensorTransitions.Size() {
 
-            if (sensorI == sensorJ) {
+                if (success) {
 
-                success = false;
-                Array<string> sensorNames = Array.New();
-                sensorNames.PushBack(sensorI.Name());
+                    direction::Gate sensorJ =
+                        sensorTransitions.GetIndex(j).Sensor();
 
-                err = Err.New(
-                    strings::Format(
-                        "duplicate transition entry detected for charge sensor {}",
-                        sensorNames,
-                    )
-                );
+                    if (sensorI == sensorJ) {
 
-                return;
+                        success = false;
+
+                        Array<string> sensorNames = Array.New();
+                        sensorNames.PushBack(sensorI.Name());
+
+                        err = Err.New(
+                            strings::Format(
+                                "duplicate transition entry detected for charge sensor {}",
+                                sensorNames
+                            )
+                        );
+                    }
+                }
             }
         }
     }
