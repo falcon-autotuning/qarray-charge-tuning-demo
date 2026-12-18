@@ -452,7 +452,8 @@ routine BuildMeasurementRequest(
 
             ports::Ports getters =
                 ports::Ports.New(getterPorts);
-
+            
+            // Empty for now
             map::Map<
                 instrumentPort::InstrumentPort,
                 portTransform::PortTransform
