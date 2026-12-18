@@ -1,11 +1,14 @@
 import (
     "../shuttleSequence/shuttleSequence.fal"
     "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.8"
     "github.com/falcon-autotuning/std-lib/database@v1.2.8"
     "github.com/falcon-autotuning/std-lib/error@v1.2.8"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/io@v1.2.8"
     "github.com/falcon-autotuning/std-lib/json@v1.2.8"
 ) 
 
@@ -229,7 +232,7 @@ routine ValidateUniqueTransitions(
 }
 
 routine FindBlips(
-    measurmentResponse resp,
+    MeasurementResponse resp,
 ) -> (
     Array<MeasuredSensorTransitions> sensorTransitions
 ) {
@@ -238,7 +241,7 @@ routine FindBlips(
 }
 
 routine BuildMeasurementRequest(point::Point startPoint, point::Point endPoint, int numSamples) -> (MeasurementRequest request) {
-    MeasurementRequest request = MeasurementRequest.New();
+    request = MeasurementRequest.New();
     // TODO: Implement
 }
 
@@ -261,13 +264,16 @@ struct CoupledSensor{
         JSON dots_json = JSON.NewArray();
         Err err;
 
-        for dot in _dots {
+        for i in 0:_dots.Size() {
+            direction::Gate dot = _dots.GetIndex(i);
+
             JSON dot_json;
             dot_json, err = JSON.Parse(dot.ToJSON());
             dots_json.PushBack(dot_json);
         }
 
         root.Set("dots", dots_json);
+        string dump = dots_json.Dump();
 
         JSON sensor_json;
         sensor_json, err = JSON.Parse(_sensor.ToJSON());
@@ -291,8 +297,9 @@ struct CoupledSensor{
             dot_json, err = dots_json.GetIndex(i);
 
             direction::Gate dot;
+            string dump = dot_json.Dump();
             dot = direction::Gate.NewFromJSON(
-                dot_json.Dump()
+                dump
             );
 
             dots.PushBack(dot);
@@ -517,7 +524,7 @@ autotuner ValidatedShuttleSequence(
         }
 
         MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
-        MeasurmentResponse resp =
+        MeasurementResponse resp =
             RequestMeasurement(
                 request,
                 timeoutMs
@@ -562,7 +569,7 @@ autotuner ValidatedShuttleSequence(
             terminal;
         }
         MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
-        MeasurmentResponse resp =
+        MeasurementResponse resp =
             RequestMeasurement(
                 request,
                 timeoutMs

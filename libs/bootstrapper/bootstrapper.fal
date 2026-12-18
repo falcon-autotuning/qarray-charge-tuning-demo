@@ -4,10 +4,11 @@ import (
     "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.8"
     "github.com/falcon-autotuning/std-lib/database@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/control/direction@v1.2.8"
     "github.com/falcon-autotuning/std-lib/error@v1.2.8"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
     "github.com/falcon-autotuning/std-lib/json@v1.2.8"
-    "github.com/falcon-autotuning/std-lib/filesystem@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem/path.fal@v1.2.8"
  "../validatedShuttleSequence/validatedShuttleSequence.fal"
 ) 
 
@@ -41,7 +42,7 @@ routine PointSpecialLoadFromJSON(
 
                 if (getErr != nil) {
                     err = Err.New("Failed to read gate " + name);
-                } else if (!valueJSON.IsNumber()) {
+                } elif (!valueJSON.IsNumber()) {
                     err = Err.New(
                         "Expected numeric voltage for gate " + name
                     );
@@ -115,7 +116,7 @@ routine ParseMeasurementPoints(
 
         if (getErr != nil) {
             err = Err.New("Configuration is missing points");
-        } else if (!pointsJSON.IsArray()) {
+        } elif (!pointsJSON.IsArray()) {
             err = Err.New("Configuration points must be an array");
         } else {
 
@@ -133,7 +134,7 @@ routine ParseMeasurementPoints(
                         err = Err.New(
                             "Failed to read measurement point"
                         );
-                    } else if (!elementJSON.IsObject()) {
+                    } elif (!elementJSON.IsObject()) {
                         err = Err.New(
                             "Measurement point must be an object"
                         );
@@ -260,7 +261,7 @@ routine BuildShuttlingChargePairs(
         err = Err.New(
             "Cannot construct shuttling pairs from empty measurements"
         );
-    } else if ((count / 2) * 2 != count) {
+    } elif ((count / 2) * 2 != count) {
         err = Err.New(
             "Shuttling measurements must contain an even number of points"
         );
@@ -349,7 +350,7 @@ routine SaveShuttlingPairs(
         err = Err.New(
             "Cannot save shuttling pairs: database is not connected"
         );
-    } else if (pointPairs.Size() == 0) {
+    } elif (pointPairs.Size() == 0) {
         err = Err.New(
             "Cannot save an empty shuttling sequence"
         );
@@ -408,7 +409,7 @@ routine ParseSensorGeometry(
 
         if (deviceErr != nil) {
             err = Err.New("Configuration missing device");
-        } else if (!device.IsObject()) {
+        } elif (!device.IsObject()) {
             err = Err.New("device must be an object");
         }
     }
@@ -423,7 +424,7 @@ routine ParseSensorGeometry(
             err = Err.New(
                 "Device configuration missing geometry"
             );
-        } else if (!geometry.IsObject()) {
+        } elif (!geometry.IsObject()) {
             err = Err.New("geometry must be an object");
         }
     }
@@ -436,7 +437,7 @@ routine ParseSensorGeometry(
 
         if (dotsErr != nil) {
             err = Err.New("geometry missing n_dots");
-        } else if (!dotsJSON.IsNumber()) {
+        } elif (!dotsJSON.IsNumber()) {
             err = Err.New("n_dots must be a number");
         } else {
 
@@ -459,7 +460,7 @@ routine ParseSensorGeometry(
             err = Err.New(
                 "geometry missing dots_per_sensor"
             );
-        } else if (!perSensorJSON.IsNumber()) {
+        } elif (!perSensorJSON.IsNumber()) {
             err = Err.New(
                 "dots_per_sensor must be a number"
             );
@@ -500,7 +501,7 @@ routine BuildCoupledSensors(
         err = Err.New(
             "n_dots must be greater than zero"
         );
-    } else if (dots_per_sensor <= 0) {
+    } elif (dots_per_sensor <= 0) {
         err = Err.New(
             "dots_per_sensor must be greater than zero"
         );
@@ -589,7 +590,7 @@ routine SaveCoupledSensors(
         err = Err.New(
             "Cannot save coupled sensors: database is not connected"
         );
-    } else if (sensors.Size() == 0) {
+    } elif (sensors.Size() == 0) {
         err = Err.New(
             "Cannot save an empty coupled sensor configuration"
         );
@@ -769,6 +770,6 @@ autotuner Bootstrapper(
 
         success, err = ValidatedShuttleSequence(5000);
 
-        -> terminal;
+        terminal;
     }
 }

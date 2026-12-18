@@ -36,7 +36,219 @@ autotuner BootstrapperDatabaseRoundTripTests -> (int passed, int failed) {
     passed = 0; failed = 0;
     start -> __init;
 
+    state test_instrument_port_JSON(TestRunner runner, TestContext t) {
+        connection::Connection conn =
+            connection::Connection.NewPlungerGate("P1");
+
+        instrumentPort::InstrumentPort original =
+            instrumentPort::InstrumentPort.NewKnob(
+                "P1",
+                conn,
+                symbolUnit::SymbolUnit.Volt(),
+                "test",
+                "",
+                instrumentPort::Instrument.NewDcVoltageSource()
+            );
+
+        string json = original.ToJSON();
+
+        Println(strings::Concat(
+            "[InstrumentPort original] ",
+            json
+        ));
+
+        instrumentPort::InstrumentPort restored =
+            instrumentPort::InstrumentPort.FromJSON(json);
+
+        Error e= t.ExpectTrue(original.Equal(restored), "Not equal");
+
+        -> __end(runner, t);
+    }
+
+    state test_instrument_port_JSON_parse_dump(TestRunner runner, TestContext t) {
+        connection::Connection conn =
+            connection::Connection.NewPlungerGate("P1");
+
+        instrumentPort::InstrumentPort original =
+            instrumentPort::InstrumentPort.NewKnob(
+                "P1",
+                conn,
+                symbolUnit::SymbolUnit.Volt(),
+                "test",
+                "",
+                instrumentPort::Instrument.NewDcVoltageSource()
+            );
+
+        // Original cereal JSON
+        string original_json = original.ToJSON();
+
+        Println(strings::Concat(
+            "[Original cereal JSON]\n",
+            original_json
+        ));
+
+        // Pass through Falcon JSON
+        JSON parsed;
+        Err err;
+
+        parsed, err = JSON.Parse(original_json);
+
+        Error e0 = t.ExpectTrue(
+            err == nil,
+            "Falcon JSON.Parse succeeds"
+        );
+
+        string reconstructed_json = parsed.Dump();
+
+        Println(strings::Concat(
+            "[Falcon reconstructed JSON]\n",
+            reconstructed_json
+        ));
+
+        // Attempt deserialization
+        instrumentPort::InstrumentPort restored =
+            instrumentPort::InstrumentPort.FromJSON(
+                reconstructed_json
+            );
+
+        Error e2 = t.ExpectTrue(
+            original.Equal(restored),
+            "InstrumentPort survives Falcon JSON parse/dump"
+        );
+
+        -> __end(runner, t);
+    }
+
+    state test_coupled_sensor_JSON(TestRunner runner, TestContext t) {
+        // Create connections
+        connection::Connection p1 =
+            connection::Connection.NewPlungerGate("P1");
+
+        connection::Connection p2 =
+            connection::Connection.NewPlungerGate("P2");
+
+        connection::Connection s1 =
+            connection::Connection.NewPlungerGate("S1");
+
+        // Create instrument ports
+        instrumentPort::InstrumentPort port1 =
+            instrumentPort::InstrumentPort.NewKnob(
+                "P1",
+                p1,
+                symbolUnit::SymbolUnit.Volt(),
+                "test",
+                "",
+                instrumentPort::Instrument.NewDcVoltageSource()
+            );
+
+        instrumentPort::InstrumentPort port2 =
+            instrumentPort::InstrumentPort.NewKnob(
+                "P2",
+                p2,
+                symbolUnit::SymbolUnit.Volt(),
+                "test",
+                "",
+                instrumentPort::Instrument.NewDcVoltageSource()
+            );
+
+        instrumentPort::InstrumentPort sensorPort =
+            instrumentPort::InstrumentPort.NewKnob(
+                "S1",
+                s1,
+                symbolUnit::SymbolUnit.Volt(),
+                "test",
+                "",
+                instrumentPort::Instrument.NewDcVoltageSource()
+            );
+
+        // Construct gates
+        direction::Gate dot1 = direction::Gate.New(port1);
+        direction::Gate dot2 = direction::Gate.New(port2);
+        direction::Gate sensor = direction::Gate.New(sensorPort);
+
+        Array<direction::Gate> dots = Array.New();
+        dots.PushBack(dot1);
+        dots.PushBack(dot2);
+
+        // Construct original CoupledSensor
+        CoupledSensor original = CoupledSensor.New(
+            dots,
+            sensor
+        );
+
+        // Serialize
+        string json = original.ToJSON();
+
+        Println(strings::Concat(
+            "[CoupledSensor original] ",
+            json
+        ));
+
+        // Deserialize
+        CoupledSensor restored =
+            CoupledSensor.NewFromJSON(json);
+
+        // Verify number of dots
+        Error e0 = t.ExpectTrue(
+            restored._dots.Size() == 2,
+            "Dot count preserved"
+        );
+
+        // Verify first dot
+        Error e1 = t.ExpectStrEq(
+            "P1",
+            restored._dots.GetIndex(0).Name(),
+            "First dot preserved"
+        );
+
+        // Verify second dot
+        Error e2 = t.ExpectStrEq(
+            "P2",
+            restored._dots.GetIndex(1).Name(),
+            "Second dot preserved"
+        );
+
+        // Verify sensor
+        Error e3 = t.ExpectStrEq(
+            "S1",
+            restored._sensor.Name(),
+            "Sensor preserved"
+        );
+
+        // Verify serialization is stable
+        string restored_json = restored.ToJSON();
+
+        JSON original_parsed;
+        JSON restored_parsed;
+        Err original_err;
+        Err restored_err;
+
+        original_parsed, original_err = JSON.Parse(json);
+        restored_parsed, restored_err = JSON.Parse(restored_json);
+
+        Error e4 = t.ExpectTrue(
+            original_err == nil,
+            "Original CoupledSensor JSON parses successfully"
+        );
+
+        Error e5 = t.ExpectTrue(
+            restored_err == nil,
+            "Restored CoupledSensor JSON parses successfully"
+        );
+
+        if (original_err == nil && restored_err == nil) {
+            Error e6 = t.ExpectStrEq(
+                original_parsed.Dump(),
+                restored_parsed.Dump(),
+                "CoupledSensor JSON roundtrip preserves serialization"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
     state test_sensor_record_roundtrip(TestRunner runner, TestContext t) {
+        InitializeSchema();
         Error e0 = t.ExpectTrue(IsConnected(), "Test database connected");
         if (IsConnected()) {
             connection::Connection p1 = connection::Connection.NewPlungerGate("P1");

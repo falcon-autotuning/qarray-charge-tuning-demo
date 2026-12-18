@@ -46,9 +46,29 @@ DOCKER_COMPOSE_BIN = $(shell \
   if docker compose version >/dev/null 2>&1; then echo "docker compose"; \
   elif command -v docker-compose >/dev/null 2>&1; then echo "docker-compose"; \
   fi)
-DOCKER_COMPOSE = $(DOCKER_COMPOSE_BIN) -f docker-compose.test.yml
+
+DOCKER_COMPOSE = $(DOCKER_COMPOSE_BIN) -f $(CURDIR)/scripts/docker-compose.test.yml
+
+FALCON_DATABASE_URL ?= postgresql://falcon_test:falcon_test_password@127.0.0.1:5432/falcon_test
+
+FALCON_DB_CLI := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-db-cli
 
 all: build
+
+.PHONY: docker-reset-db
+
+docker-reset-db: check-compose
+	@echo "Resetting PostgreSQL test database..."
+	@$(DOCKER_COMPOSE) exec -T postgres \
+		psql -v ON_ERROR_STOP=1 \
+		-U falcon_test \
+		-d falcon_test \
+		-c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"
+	@echo "Initializing Falcon database schema..."
+	@FALCON_DATABASE_URL="$(FALCON_DATABASE_URL)" \
+	  LD_LIBRARY_PATH="$(FALCON_LIB):$$LD_LIBRARY_PATH" \
+	  "$(FALCON_DB_CLI)" init
+	@echo "Database ready."
 
 help:
 	@echo "QArray Charge Tuning Demo Build System"
@@ -161,22 +181,41 @@ vcpkg-bootstrap: venv-setup
 FALCON_TEST := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test
 FALCON_LIB := $(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib
 
-test: vcpkg-bootstrap 
+test: vcpkg-bootstrap check-compose
 	@echo "Running Falcon tests for $(PRESET)..."
-	@export LD_LIBRARY_PATH="$(CURDIR)/vcpkg_installed/x64-linux-dynamic/lib:$$LD_LIBRARY_PATH" && \
+	@set -eu; \
+	export LD_LIBRARY_PATH="$(FALCON_LIB):$${LD_LIBRARY_PATH:-}"; \
+	export FALCON_DATABASE_URL="$(FALCON_DATABASE_URL)"; \
+	echo "Starting PostgreSQL test container..."; \
+	trap '$(DOCKER_COMPOSE) down' EXIT; \
+	$(DOCKER_COMPOSE) up -d --wait; \
 	find "$(CURDIR)/libs" \
 		-type d -name .falcon -prune -o \
-		-type d -name tests -print | while read testdir; do \
+		-type d -name tests -print -prune | \
+	while IFS= read -r testdir; do \
 		echo ""; \
 		echo "==> $$testdir"; \
 		find "$$testdir" \
 			-type d -name .falcon -prune -o \
-			-type f -name "*.fal" -print | sort | while read testfile; do \
+			-type f -name "*.fal" -print | sort | \
+		while IFS= read -r testfile; do \
+			echo ""; \
+			echo "========================================"; \
 			echo "Running $$testfile"; \
-			"$(CURDIR)/vcpkg_installed/x64-linux-dynamic/bin/falcon-test" "$$testfile" || exit 1; \
+			echo "========================================"; \
+			echo "Resetting PostgreSQL schema..."; \
+			$(DOCKER_COMPOSE) exec -T postgres \
+				psql -v ON_ERROR_STOP=1 \
+				-U falcon_test \
+				-d falcon_test \
+				-c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;" \
+				</dev/null; \
+			echo "Initializing Falcon database schema..."; \
+			"$(FALCON_DB_CLI)" init </dev/null; \
+			echo "Executing Falcon tests..."; \
+			"$(FALCON_TEST)" "$$testfile" </dev/null || exit 1; \
 		done || exit 1; \
 	done
-
 
 GUI_SCRIPT := $(CURDIR)/scripts/qarray_battle_test_notebook.py
 
