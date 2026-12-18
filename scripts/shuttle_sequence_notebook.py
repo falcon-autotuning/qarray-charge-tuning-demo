@@ -531,9 +531,11 @@ def _(
                 x=[0.0],
                 y=[0.0],
                 mode="markers+text",
-                marker=dict(
-                    color="#00ff00", size=12, line=dict(color="black", width=2)
-                ),
+                marker={
+                    "color": "#00ff00",
+                    "size": 12,
+                    "line": {"color": "black", "width": 2},
+                },
                 text=[f"P{slide_idx}"],
                 textposition="top center",
                 name=f"Start P{slide_idx} (0, 0)",
@@ -544,10 +546,18 @@ def _(
             title=f"Slide {slide_idx} | {_s_name}: Click/Select (x, y) for P{slide_idx + 1}",
             xaxis_title="Virtual X",
             yaxis_title="Virtual Y",
-            xaxis=dict(range=[float(x_min.value), float(x_max.value)]),
-            yaxis=dict(range=[float(y_min.value), float(y_max.value)]),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0.0),
+            xaxis={
+                "range": [float(x_min.value), float(x_max.value)],
+                "constrain": "domain",
+            },
+            yaxis={
+                "range": [float(y_min.value), float(y_max.value)],
+                "scaleanchor": "x",
+                "scaleratio": 1,
+            },
+            legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
             height=430,
+            width=480,
             clickmode="event+select",
             dragmode="select",
         )
@@ -872,11 +882,24 @@ def _(
                 row=_row_i,
                 col=1,
             )
+
+        # Calculate the exact xaxis name for (row=_row_i, col=1)
+        _ax_idx = (_row_i - 1) * 3 + 1
+        _x_anchor = "x" if _ax_idx == 1 else f"x{_ax_idx}"
+
         _live_fig.update_xaxes(
-            range=[float(x_min.value), float(x_max.value)], row=_row_i, col=1
+            range=[float(x_min.value), float(x_max.value)],
+            constrain="domain",
+            row=_row_i,
+            col=1,
         )
         _live_fig.update_yaxes(
-            range=[float(y_min.value), float(y_max.value)], row=_row_i, col=1
+            range=[float(y_min.value), float(y_max.value)],
+            scaleanchor=_x_anchor,
+            scaleratio=1,
+            constrain="domain",
+            row=_row_i,
+            col=1,
         )
 
         _vs_grid, _sig, _best_vs = retune_curves[_s_name]
