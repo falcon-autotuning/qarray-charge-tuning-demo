@@ -11,14 +11,14 @@ autotuner BootstrapperFileTests -> (int passed, int failed) {
 
     state test_missing_file(TestRunner runner, TestContext t) {
         JSON config; Err err;
-        config, err = LoadBootstrapConfiguration("tests/fixtures/does-not-exist-bootstrap.json");
-        Error e = t.ExpectStrEq("Shuttle config file does not exist: tests/fixtures/does-not-exist-bootstrap.json", err.Message(), "Missing file reported");
+        config, err = LoadBootstrapConfiguration("libs/bootstrapper/tests/fixtures/does-not-exist-bootstrap.json");
+        Error e = t.ExpectStrEq("Shuttle config file does not exist: libs/bootstrapper/tests/fixtures/does-not-exist-bootstrap.json", err.Message(), "Missing file reported");
         -> __end(runner, t);
     }
 
     state test_valid_file(TestRunner runner, TestContext t) {
         JSON config; Err err;
-        config, err = LoadBootstrapConfiguration("tests/fixtures/bootstrap-valid.json");
+        config, err = LoadBootstrapConfiguration("libs/bootstrapper/tests/fixtures/bootstrap-valid.json");
         Error e1 = t.ExpectTrue(err == nil, "Valid configuration loads");
         Error e2 = t.ExpectTrue(config.IsObject(), "Loaded root is an object");
         -> __end(runner, t);
@@ -26,14 +26,14 @@ autotuner BootstrapperFileTests -> (int passed, int failed) {
 
     state test_invalid_json(TestRunner runner, TestContext t) {
         JSON config; Err err;
-        config, err = LoadBootstrapConfiguration("tests/fixtures/bootstrap-malformed.json");
+        config, err = LoadBootstrapConfiguration("libs/bootstrapper/tests/fixtures/bootstrap-malformed.json");
         Error e = t.ExpectTrue(err != nil, "Malformed JSON rejected");
         -> __end(runner, t);
     }
 
     state test_read_directory(TestRunner runner, TestContext t) {
         JSON config; Err err;
-        config, err = LoadBootstrapConfiguration("tests/fixtures");
+        config, err = LoadBootstrapConfiguration("libs/bootstrapper/tests/fixtures");
         Error e = t.ExpectTrue(err != nil, "Directory cannot be loaded as text file");
         -> __end(runner, t);
     }

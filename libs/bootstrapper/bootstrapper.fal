@@ -8,7 +8,10 @@ import (
     "github.com/falcon-autotuning/std-lib/error@v1.2.8"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
     "github.com/falcon-autotuning/std-lib/json@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/io@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
     "github.com/falcon-autotuning/std-lib/filesystem/path.fal@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem/file.fal@v1.2.8"
  "../validatedShuttleSequence/validatedShuttleSequence.fal"
 ) 
 
@@ -629,10 +632,19 @@ routine LoadBootstrapConfiguration(
 
     Path path = Path.New(configPath);
 
-    if (!path.Exists()) {
+    absolutePath, pathErr = path.Absolute();
+
+    Println(Concat("Config path: " , configPath));
+    Println(Concat("Absolute path: " , absolutePath.String()));
+
+    exists, existsErr = path.Exists();
+
+    if (existsErr != nil) {
+        err = existsErr;
+    } elif (!exists) {
         err = Err.New(
-            "Shuttle config file does not exist: " +
-            configPath
+            "Shuttle config file does not exist: " + configPath,
+            false
         );
     } else {
 
