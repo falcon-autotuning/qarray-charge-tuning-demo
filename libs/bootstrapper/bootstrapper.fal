@@ -628,14 +628,13 @@ routine LoadBootstrapConfiguration(
     JSON config,
     Err err
 ) {
+    config = nil;
     err = nil;
 
     Path path = Path.New(configPath);
 
-    absolutePath, pathErr = path.Absolute();
-
-    Println(Concat("Config path: " , configPath));
-    Println(Concat("Absolute path: " , absolutePath.String()));
+    bool exists;
+    Err existsErr;
 
     exists, existsErr = path.Exists();
 
@@ -648,25 +647,44 @@ routine LoadBootstrapConfiguration(
         );
     } else {
 
-        string contents;
-        Err readErr;
+        bool isFile;
+        Err fileErr;
 
-        contents, readErr = File.ReadText(path);
+        isFile, fileErr = path.IsFile();
 
-        if (readErr != nil) {
+        if (fileErr != nil) {
             err = Err.New(
-                "Failed to read shuttle config file: " +
-                readErr.Message()
+                "Failed to inspect shuttle config path: " +
+                fileErr.Message()
+            );
+        } elif (!isFile) {
+            err = Err.New(
+                "Shuttle config path is not a regular file: " +
+                configPath,
+                false
             );
         } else {
 
-            config, err = JSON.Parse(contents);
+            string contents;
+            Err readErr;
 
-            if (err != nil) {
+            contents, readErr = File.ReadText(path);
+
+            if (readErr != nil) {
                 err = Err.New(
-                    "Failed to parse shuttle config: " +
-                    err.Message()
+                    "Failed to read shuttle config file: " +
+                    readErr.Message()
                 );
+            } else {
+
+                config, err = JSON.Parse(contents);
+
+                if (err != nil) {
+                    err = Err.New(
+                        "Failed to parse shuttle config: " +
+                        err.Message()
+                    );
+                }
             }
         }
     }
