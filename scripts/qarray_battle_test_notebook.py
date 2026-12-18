@@ -164,16 +164,51 @@ def _(
 
     n_dots = device_selector.value
 
-    # Check if user uploaded a full device configuration file
+    def _from_device_schema(dev_doc: dict) -> dict:
+        _geom = dev_doc["geometry"]
+        _phys = dev_doc["physics"]
+        _caps = _phys["capacitances"]
+        _sens = dev_doc["sensors"]
+        _noise = dev_doc["noise"]
+        _gen = dev_doc["generation"]
+        return generate_device_config.generate_device_config(
+            n_dots=int(_geom["n_dots"]),
+            seed=_gen.get("seed"),
+            charging_energy=float(_phys["charging_energy"]["mean"]),
+            charging_energy_std=float(_phys["charging_energy"].get("std", 0.0)),
+            dot_dot_cap=float(_caps["dot_dot"]["mean"]),
+            dot_dot_cap_std=float(_caps["dot_dot"].get("std", 0.0)),
+            dot_dot_diag_cap=float(_caps["dot_dot_diagonal"]["mean"]),
+            dot_dot_diag_cap_std=float(_caps["dot_dot_diagonal"].get("std", 0.0)),
+            dot_sensor_cap=float(_caps["dot_sensor"]["mean"]),
+            dot_sensor_cap_std=float(_caps["dot_sensor"].get("std", 0.0)),
+            sensor_gate_dot_cap=float(_caps["sensor_gate_dot"]["mean"]),
+            sensor_gate_dot_cap_std=float(_caps["sensor_gate_dot"].get("std", 0.0)),
+            noise_amplitude=float(_noise["amplitude"]["mean"]),
+            noise_amplitude_std=float(_noise["amplitude"].get("std", 0.0)),
+            temperature=float(_phys["temperature"]),
+            coulomb_peak_width=float(_sens["coulomb_peak_width"]),
+            charge_carrier=str(_phys["charge_carrier"]),
+        )
+
+    # Check if user uploaded a full device configuration file (supports device.schema.json & shuttle-configuration.schema.json)
     active_device_config = None
     if load_config_file.value:
         _cfg_uploaded = load_config_file.value[0]
         _content_str = _cfg_uploaded.contents.decode("utf-8")
         try:
-            if _cfg_uploaded.name.endswith(".json"):
-                active_device_config = json.loads(_content_str)
-            else:
-                active_device_config = yaml.safe_load(_content_str)
+            _parsed_cfg = (
+                json.loads(_content_str)
+                if _cfg_uploaded.name.endswith(".json")
+                else yaml.safe_load(_content_str)
+            )
+            if isinstance(_parsed_cfg, dict):
+                if "device" in _parsed_cfg and "points" in _parsed_cfg:
+                    active_device_config = _from_device_schema(_parsed_cfg["device"])
+                elif "geometry" in _parsed_cfg and "physics" in _parsed_cfg:
+                    active_device_config = _from_device_schema(_parsed_cfg)
+                else:
+                    active_device_config = _parsed_cfg
         except Exception as e:
             print(f"Error reading loaded device config: {e}")
 
@@ -252,12 +287,74 @@ def _(
     regen_btn,
     load_config_file,
     device_selector,
+    generate_device_config,
+    static_cache,
     json,
     yaml,
 ):
     # Prepare download data for the active generated/loaded config
     config_json_bytes = json.dumps(active_device_config, indent=2).encode("utf-8")
     config_yaml_bytes = yaml.dump(active_device_config, default_flow_style=None).encode("utf-8")
+
+    _p = active_device_config.get("physical_parameters", {})
+    _stds = _p.get("stds", {})
+    _n_d = int(active_device_config.get("n_dots", 3))
+    _device_schema_doc = {
+        "name": active_device_config.get("name", f"QArrayDevice_{_n_d}dot"),
+        "geometry": {"n_dots": _n_d, "dots_per_sensor": 3},
+        "physics": {
+            "charge_carrier": str(_p.get("charge_carrier", "electrons")),
+            "temperature": float(_p.get("temperature", 0.1)),
+            "charging_energy": {
+                "mean": float(_p.get("charging_energy", 0.013)),
+                "std": float(_stds.get("charging_energy_std", 0.0)),
+            },
+            "capacitances": {
+                "dot_dot": {
+                    "mean": float(_p.get("dot_dot_cap", generate_device_config.DEFAULT_PARAMS["dot_dot_cap"])),
+                    "std": float(_stds.get("dot_dot_cap_std", 0.0)),
+                },
+                "dot_dot_diagonal": {
+                    "mean": float(_p.get("dot_dot_diag_cap", generate_device_config.DEFAULT_PARAMS["dot_dot_diag_cap"])),
+                    "std": float(_stds.get("dot_dot_diag_cap_std", 0.0)),
+                },
+                "dot_sensor": {
+                    "mean": float(_p.get("dot_sensor_cap", generate_device_config.DEFAULT_PARAMS["dot_sensor_cap"])),
+                    "std": float(_stds.get("dot_sensor_cap_std", 0.0)),
+                },
+                "sensor_gate_dot": {
+                    "mean": float(_p.get("sensor_gate_dot_cap", generate_device_config.DEFAULT_PARAMS["sensor_gate_dot_cap"])),
+                    "std": float(_stds.get("sensor_gate_dot_cap_std", 0.0)),
+                },
+            },
+        },
+        "sensors": {
+            "coupling_factors": [0.85, 0.95, 0.75][: min(3, _n_d)] or [0.85],
+            "coulomb_peak_width": float(_p.get("coulomb_peak_width", 0.0005)),
+        },
+        "noise": {
+            "amplitude": {
+                "mean": float(_p.get("noise_amplitude", 0.05)),
+                "std": float(_stds.get("noise_amplitude_std", 0.0)),
+            }
+        },
+        "generation": {"seed": _p.get("seed", None)},
+    }
+    _device_schema_bytes = json.dumps(_device_schema_doc, indent=2).encode("utf-8")
+    _static_cache_bytes = json.dumps(static_cache, indent=2).encode("utf-8")
+
+    download_device_schema_btn = mo.download(
+        data=_device_schema_bytes,
+        filename=f"device_schema_{_n_d}dot.json",
+        mimetype="application/json",
+        label="💾 Save Device Schema (JSON)",
+    )
+    download_static_cache_btn = mo.download(
+        data=_static_cache_bytes,
+        filename=f"static_2d_{_n_d}dot.json",
+        mimetype="application/json",
+        label="💾 Save Static 2D Cache (JSON)",
+    )
 
     download_json_btn = mo.download(
         data=config_json_bytes,
@@ -298,6 +395,8 @@ def _(
             mo.hstack([
                 download_json_btn,
                 download_yaml_btn,
+                download_device_schema_btn,
+                download_static_cache_btn,
                 load_config_file,
             ], justify="start", align="center"),
             mo.md(
