@@ -19,6 +19,8 @@ def _():
     from qarray.noise_models import WhiteNoise
     from scipy.signal import find_peaks
 
+    from sortable_waypoints import SortableWaypoints
+
     _scripts_dir = str(Path(__file__).resolve().parent)
     if _scripts_dir not in sys.path:
         sys.path.insert(0, _scripts_dir)
@@ -29,6 +31,7 @@ def _():
         ChargeSensedDotArray,
         Path,
         WhiteNoise,
+        SortableWaypoints,
         find_peaks,
         generate_device_config,
         go,
@@ -52,7 +55,6 @@ inspect **sensor retuning** and **1D ray blips**, advance slides, and **load/edi
 `schemas/device.schema.json`, `schemas/static-2D.schema.json`, and `schemas/shuttle-configuration.schema.json`.
         """
     )
-    return
 
 
 @app.cell
@@ -62,14 +64,18 @@ def _(mo):
         value="3-dot (1 sensor)",
         label="Device Architecture",
     )
-    seed_input = mo.ui.number(value=42, start=0, stop=99999, step=1, label="Config Seed")
+    seed_input = mo.ui.number(
+        value=42, start=0, stop=99999, step=1, label="Config Seed"
+    )
     regen_btn = mo.ui.run_button(label="Regenerate Device")
     load_config_file = mo.ui.file(
         filetypes=[".yml", ".yaml", ".json"],
         multiple=False,
         label="Load Device or Shuttle Config (JSON/YAML)",
     )
-    mo.hstack([device_selector, seed_input, regen_btn, load_config_file], align="center")
+    mo.hstack(
+        [device_selector, seed_input, regen_btn, load_config_file], align="center"
+    )
     return device_selector, load_config_file, regen_btn, seed_input
 
 
@@ -137,25 +143,51 @@ def _(
                 },
                 "capacitances": {
                     "dot_dot": {
-                        "mean": float(_p.get("dot_dot_cap", generate_device_config.DEFAULT_PARAMS["dot_dot_cap"])),
+                        "mean": float(
+                            _p.get(
+                                "dot_dot_cap",
+                                generate_device_config.DEFAULT_PARAMS["dot_dot_cap"],
+                            )
+                        ),
                         "std": float(_stds.get("dot_dot_cap_std", 0.0)),
                     },
                     "dot_dot_diagonal": {
-                        "mean": float(_p.get("dot_dot_diag_cap", generate_device_config.DEFAULT_PARAMS["dot_dot_diag_cap"])),
+                        "mean": float(
+                            _p.get(
+                                "dot_dot_diag_cap",
+                                generate_device_config.DEFAULT_PARAMS[
+                                    "dot_dot_diag_cap"
+                                ],
+                            )
+                        ),
                         "std": float(_stds.get("dot_dot_diag_cap_std", 0.0)),
                     },
                     "dot_sensor": {
-                        "mean": float(_p.get("dot_sensor_cap", generate_device_config.DEFAULT_PARAMS["dot_sensor_cap"])),
+                        "mean": float(
+                            _p.get(
+                                "dot_sensor_cap",
+                                generate_device_config.DEFAULT_PARAMS["dot_sensor_cap"],
+                            )
+                        ),
                         "std": float(_stds.get("dot_sensor_cap_std", 0.0)),
                     },
                     "sensor_gate_dot": {
-                        "mean": float(_p.get("sensor_gate_dot_cap", generate_device_config.DEFAULT_PARAMS["sensor_gate_dot_cap"])),
+                        "mean": float(
+                            _p.get(
+                                "sensor_gate_dot_cap",
+                                generate_device_config.DEFAULT_PARAMS[
+                                    "sensor_gate_dot_cap"
+                                ],
+                            )
+                        ),
                         "std": float(_stds.get("sensor_gate_dot_cap_std", 0.0)),
                     },
                 },
             },
             "sensors": {
-                "coupling_factors": list(cfg.get("coupling_factors", [0.85, 0.95, 0.75][: min(3, _n_d)]))
+                "coupling_factors": list(
+                    cfg.get("coupling_factors", [0.85, 0.95, 0.75][: min(3, _n_d)])
+                )
                 or [0.85],
                 "coulomb_peak_width": float(_p.get("coulomb_peak_width", 0.0005)),
             },
@@ -178,15 +210,23 @@ def _(
         _cfg_file = load_config_file.value[0]
         _raw = _cfg_file.contents.decode("utf-8")
         try:
-            _parsed = json.loads(_raw) if _cfg_file.name.endswith(".json") else yaml.safe_load(_raw)
+            _parsed = (
+                json.loads(_raw)
+                if _cfg_file.name.endswith(".json")
+                else yaml.safe_load(_raw)
+            )
             if isinstance(_parsed, dict):
                 if "device" in _parsed and "points" in _parsed:
                     # shuttle-configuration.schema.json
-                    active_device_config, active_device_schema = _from_device_schema(_parsed["device"])
+                    active_device_config, active_device_schema = _from_device_schema(
+                        _parsed["device"]
+                    )
                     uploaded_points_from_file = _parsed["points"]
                 elif "geometry" in _parsed and "physics" in _parsed:
                     # device.schema.json
-                    active_device_config, active_device_schema = _from_device_schema(_parsed)
+                    active_device_config, active_device_schema = _from_device_schema(
+                        _parsed
+                    )
                 elif "n_dots" in _parsed and "capacitances" in _parsed:
                     # legacy generate_device_config format
                     active_device_config = _parsed
@@ -194,12 +234,17 @@ def _(
         except Exception as _e:
             print(f"Failed to parse uploaded config: {_e}")
 
-    if active_device_config is None or (
-        uploaded_points_from_file is None
-        and active_device_schema is None
-        and int(active_device_config.get("n_dots", -1)) != _n_dots_ui
-    ) or (
-        not load_config_file.value and int(active_device_config.get("n_dots", -1)) != _n_dots_ui
+    if (
+        active_device_config is None
+        or (
+            uploaded_points_from_file is None
+            and active_device_schema is None
+            and int(active_device_config.get("n_dots", -1)) != _n_dots_ui
+        )
+        or (
+            not load_config_file.value
+            and int(active_device_config.get("n_dots", -1)) != _n_dots_ui
+        )
     ):
         active_device_config = generate_device_config.generate_device_config(
             n_dots=_n_dots_ui,
@@ -286,6 +331,7 @@ def _(all_gate_names, charging_energy, mo, plunger_names, uploaded_points_from_f
     get_waypoints, set_waypoints = mo.state(_initial_wps)
     get_slide_idx, set_slide_idx = mo.state(0)
     get_last_click, set_last_click = mo.state(None)
+    get_reorder_revision, set_reorder_revision = mo.state(0)
 
     primary_gate_selector = mo.ui.dropdown(
         options=plunger_names,
@@ -296,43 +342,71 @@ def _(all_gate_names, charging_energy, mo, plunger_names, uploaded_points_from_f
     _x_dict = {}
     _y_dict = {}
     for _i, _g in enumerate(all_gate_names):
-        _x_dict[_g] = mo.ui.number(value=1.0 if _i == 0 else 0.0, step=0.05, debounce=True)
-        _y_dict[_g] = mo.ui.number(value=1.0 if _i == 1 else 0.0, step=0.05, debounce=True)
+        _x_dict[_g] = mo.ui.number(
+            value=1.0 if _i == 0 else 0.0, step=0.05, debounce=True
+        )
+        _y_dict[_g] = mo.ui.number(
+            value=1.0 if _i == 1 else 0.0, step=0.05, debounce=True
+        )
 
     x_controls = mo.ui.dictionary(_x_dict)
     y_controls = mo.ui.dictionary(_y_dict)
 
     _header = mo.hstack(
-        [mo.md("**Axis**").center()] + [mo.md(f"**{_g}**").center() for _g in all_gate_names],
+        [mo.md("**Axis**").center()]
+        + [mo.md(f"**{_g}**").center() for _g in all_gate_names],
         widths="equal",
     )
     _x_row = mo.hstack(
-        [mo.md(r"$\mathbf{X}$").center()] + [x_controls[_g].center() for _g in all_gate_names],
+        [mo.md(r"$\mathbf{X}$").center()]
+        + [x_controls[_g].center() for _g in all_gate_names],
         widths="equal",
     )
     _y_row = mo.hstack(
-        [mo.md(r"$\mathbf{Y}$").center()] + [y_controls[_g].center() for _g in all_gate_names],
+        [mo.md(r"$\mathbf{Y}$").center()]
+        + [y_controls[_g].center() for _g in all_gate_names],
         widths="equal",
     )
 
-    x_min = mo.ui.number(value=round(-2.0 * charging_energy, 4), step=0.005, label="x min")
-    x_max = mo.ui.number(value=round(6.0 * charging_energy, 4), step=0.005, label="x max")
-    y_min = mo.ui.number(value=round(-2.0 * charging_energy, 4), step=0.005, label="y min")
-    y_max = mo.ui.number(value=round(6.0 * charging_energy, 4), step=0.005, label="y max")
+    x_min = mo.ui.number(
+        value=round(-2.0 * charging_energy, 4), step=0.005, label="x min"
+    )
+    x_max = mo.ui.number(
+        value=round(6.0 * charging_energy, 4), step=0.005, label="x max"
+    )
+    y_min = mo.ui.number(
+        value=round(-2.0 * charging_energy, 4), step=0.005, label="y min"
+    )
+    y_max = mo.ui.number(
+        value=round(6.0 * charging_energy, 4), step=0.005, label="y max"
+    )
     csd_res = mo.ui.slider(35, 105, step=10, value=55, label="2D CSD Resolution")
-    retune_span = mo.ui.slider(0.005, 0.05, step=0.005, value=0.02, label="Sensor Retune Span (±V)")
+    retune_span = mo.ui.slider(
+        0.005, 0.05, step=0.005, value=0.02, label="Sensor Retune Span (±V)"
+    )
     blip_prominence = mo.ui.slider(
         0.5, 20.0, step=0.5, value=3.0, label="Blip Prominence (|dI/dλ|)"
     )
 
     mo.vstack(
         [
-            mo.md(r"### Virtual Gate Basis: $\mathbf{V} = P_k + x\,\mathbf{X} + y\,\mathbf{Y}$"),
+            mo.md(
+                r"### Virtual Gate Basis: $\mathbf{V} = P_k + x\,\mathbf{X} + y\,\mathbf{Y}$"
+            ),
             _header,
             _x_row,
             _y_row,
             mo.hstack(
-                [primary_gate_selector, x_min, x_max, y_min, y_max, csd_res, retune_span, blip_prominence]
+                [
+                    primary_gate_selector,
+                    x_min,
+                    x_max,
+                    y_min,
+                    y_max,
+                    csd_res,
+                    retune_span,
+                    blip_prominence,
+                ]
             ),
         ]
     )
@@ -342,6 +416,8 @@ def _(all_gate_names, charging_energy, mo, plunger_names, uploaded_points_from_f
         get_last_click,
         get_slide_idx,
         get_waypoints,
+        get_reorder_revision,
+        set_reorder_revision,
         primary_gate_selector,
         retune_span,
         set_last_click,
@@ -422,7 +498,9 @@ def _(
     csd_2d_images = {}
     _chart_list = []
     for _s_pos, _s_name in enumerate(sensor_names):
-        _z = (_csd_out[:, _s_pos] if _csd_out.ndim == 2 else _csd_out).reshape(_res, _res)
+        _z = (_csd_out[:, _s_pos] if _csd_out.ndim == 2 else _csd_out).reshape(
+            _res, _res
+        )
         _gx, _gy = np.gradient(_z)
         _d_csd = np.hypot(_gx, _gy)
         csd_2d_images[_s_name] = _d_csd
@@ -453,7 +531,9 @@ def _(
                 x=[0.0],
                 y=[0.0],
                 mode="markers+text",
-                marker=dict(color="#00ff00", size=12, line=dict(color="black", width=2)),
+                marker=dict(
+                    color="#00ff00", size=12, line=dict(color="black", width=2)
+                ),
                 text=[f"P{slide_idx}"],
                 textposition="top center",
                 name=f"Start P{slide_idx} (0, 0)",
@@ -512,19 +592,29 @@ def _(
         pt_vec: np.ndarray,
         v0_vec: np.ndarray,
         p_gate: str,
+        name: str = "",
     ) -> dict:
         return {
+            "name": name,
             "primary_gate": p_gate,
             "static_cache": {
-                "v0": {g: round(float(v0_vec[i]), 5) for i, g in enumerate(all_gate_names)},
-                "x": {g: round(float(x_vec[i]), 5) for i, g in enumerate(all_gate_names)},
-                "y": {g: round(float(y_vec[i]), 5) for i, g in enumerate(all_gate_names)},
+                "v0": {
+                    g: round(float(v0_vec[i]), 5) for i, g in enumerate(all_gate_names)
+                },
+                "x": {
+                    g: round(float(x_vec[i]), 5) for i, g in enumerate(all_gate_names)
+                },
+                "y": {
+                    g: round(float(y_vec[i]), 5) for i, g in enumerate(all_gate_names)
+                },
                 "x_min": float(x_min.value),
                 "x_max": float(x_max.value),
                 "y_min": float(y_min.value),
                 "y_max": float(y_max.value),
             },
-            "point": {g: round(float(pt_vec[i]), 5) for i, g in enumerate(all_gate_names)},
+            "point": {
+                g: round(float(pt_vec[i]), 5) for i, g in enumerate(all_gate_names)
+            },
         }
 
     for _sel in csd_charts.value:
@@ -532,7 +622,10 @@ def _(
             _grid_pts = [
                 p
                 for p in _sel
-                if isinstance(p, dict) and p.get("curveNumber") == 1 and "x" in p and "y" in p
+                if isinstance(p, dict)
+                and p.get("curveNumber") == 1
+                and "x" in p
+                and "y" in p
             ]
             _pts = (
                 _grid_pts
@@ -547,11 +640,17 @@ def _(
                     _wps = list(get_waypoints())
                     _idx = min(slide_idx, len(_wps) - 1)
                     _wps[_idx] = _build_measurement_point(
-                        retuned_v_curr, retuned_v_curr, _wps[_idx].get("primary_gate", primary_gate_selector.value)
+                        retuned_v_curr,
+                        retuned_v_curr,
+                        _wps[_idx].get("primary_gate", primary_gate_selector.value),
+                        name=_wps[_idx].get("name", f"Waypoint {_idx}"),
                     )
                     _new_vec = retuned_v_curr + _cx * x_vec + _cy * y_vec
                     _next_entry = _build_measurement_point(
-                        _new_vec, retuned_v_curr, primary_gate_selector.value
+                        _new_vec,
+                        retuned_v_curr,
+                        primary_gate_selector.value,
+                        name=f"Waypoint {_idx + 1}",
                     )
                     if _idx + 1 < len(_wps):
                         _wps[_idx + 1] = _next_entry
@@ -559,7 +658,6 @@ def _(
                         _wps.append(_next_entry)
                     set_waypoints(_wps)
                     break
-    return
 
 
 @app.cell
@@ -604,7 +702,10 @@ def _(
         _wps = list(get_waypoints())
         _idx = min(get_slide_idx(), len(_wps) - 1)
         _sc_base = {
-            "v0": {g: round(float(retuned_v_curr[i]), 5) for i, g in enumerate(all_gate_names)},
+            "v0": {
+                g: round(float(retuned_v_curr[i]), 5)
+                for i, g in enumerate(all_gate_names)
+            },
             "x": {g: round(float(x_vec[i]), 5) for i, g in enumerate(all_gate_names)},
             "y": {g: round(float(y_vec[i]), 5) for i, g in enumerate(all_gate_names)},
             "x_min": float(x_min.value),
@@ -613,15 +714,32 @@ def _(
             "y_max": float(y_max.value),
         }
         _wps[_idx] = {
+            "name": _wps[_idx].get("name", f"Waypoint {_idx}"),
             "primary_gate": _wps[_idx].get("primary_gate", primary_gate_selector.value),
             "static_cache": _sc_base,
-            "point": {g: round(float(retuned_v_curr[i]), 5) for i, g in enumerate(all_gate_names)},
+            "point": {
+                g: round(float(retuned_v_curr[i]), 5)
+                for i, g in enumerate(all_gate_names)
+            },
         }
-        _new_vec = retuned_v_curr + float(manual_x.value) * x_vec + float(manual_y.value) * y_vec
+        _new_vec = (
+            retuned_v_curr
+            + float(manual_x.value) * x_vec
+            + float(manual_y.value) * y_vec
+        )
+        _new_name = (
+            _wps[_idx + 1].get("name", f"Waypoint {_idx + 1}")
+            if _idx + 1 < len(_wps)
+            else f"Waypoint {_idx + 1}"
+        )
+
         _next_entry = {
+            "name": _new_name,
             "primary_gate": primary_gate_selector.value,
             "static_cache": _sc_base,
-            "point": {g: round(float(_new_vec[i]), 5) for i, g in enumerate(all_gate_names)},
+            "point": {
+                g: round(float(_new_vec[i]), 5) for i, g in enumerate(all_gate_names)
+            },
         }
         if _idx + 1 < len(_wps):
             _wps[_idx + 1] = _next_entry
@@ -629,10 +747,19 @@ def _(
             _wps.append(_next_entry)
         set_waypoints(_wps)
 
-    prev_btn = mo.ui.button(label="← Previous Slide", on_click=_prev)
-    next_btn = mo.ui.button(label="Confirm & Next Slide →", on_click=_next)
-    reset_btn = mo.ui.button(label="Reset Sequence", on_click=_reset)
-    set_manual_btn = mo.ui.button(label="Set P_{k+1} from (x, y)", on_click=_apply_manual)
+    prev_btn = mo.ui.button(label="← Previous Slide", on_click=_prev).style(
+        {"width": "fit-content", "white-space": "nowrap"}
+    )
+    next_btn = mo.ui.button(label="Confirm & Next Slide →", on_click=_next).style(
+        {"width": "fit-content", "white-space": "nowrap"}
+    )
+    reset_btn = mo.ui.button(label="Reset Sequence", on_click=_reset).style(
+        {"width": "fit-content", "white-space": "nowrap"}
+    )
+
+    set_manual_btn = mo.ui.button(
+        label="Set P_{k+1} from (x, y)", on_click=_apply_manual
+    ).style({"width": "fit-content", "white-space": "nowrap"})
 
     mo.hstack(
         [prev_btn, next_btn, reset_btn, manual_x, manual_y, set_manual_btn],
@@ -649,7 +776,6 @@ def _(csd_charts, mo):
             mo.hstack(list(csd_charts), widths="equal"),
         ]
     )
-    return
 
 
 @app.cell
@@ -694,7 +820,7 @@ def _(
             item
             for s in sensor_names
             for item in (
-                f"{s} Selected Ray P{slide_idx}→P{slide_idx+1}",
+                f"{s} Selected Ray P{slide_idx}→P{slide_idx + 1}",
                 f"{s} Retuning at P{slide_idx}",
                 f"{s} 1D Ray Blips",
             )
@@ -718,7 +844,9 @@ def _(
                 x=[0.0],
                 y=[0.0],
                 mode="markers+text",
-                marker=dict(color="#00ff00", size=11, line=dict(color="black", width=2)),
+                marker=dict(
+                    color="#00ff00", size=11, line=dict(color="black", width=2)
+                ),
                 text=[f"P{slide_idx}"],
                 textposition="top center",
                 showlegend=False,
@@ -744,8 +872,12 @@ def _(
                 row=_row_i,
                 col=1,
             )
-        _live_fig.update_xaxes(range=[float(x_min.value), float(x_max.value)], row=_row_i, col=1)
-        _live_fig.update_yaxes(range=[float(y_min.value), float(y_max.value)], row=_row_i, col=1)
+        _live_fig.update_xaxes(
+            range=[float(x_min.value), float(x_max.value)], row=_row_i, col=1
+        )
+        _live_fig.update_yaxes(
+            range=[float(y_min.value), float(y_max.value)], row=_row_i, col=1
+        )
 
         _vs_grid, _sig, _best_vs = retune_curves[_s_name]
         _live_fig.add_trace(
@@ -753,12 +885,15 @@ def _(
             row=_row_i,
             col=2,
         )
-        _live_fig.add_vline(x=_best_vs, line_dash="dash", line_color="red", row=_row_i, col=2)
+        _live_fig.add_vline(
+            x=_best_vs, line_dash="dash", line_color="red", row=_row_i, col=2
+        )
 
         if _v_next is not None:
             _t_grid = np.linspace(0.0, 1.0, 150)
             _ray_vecs = (
-                retuned_v_curr[None, :] + _t_grid[:, None] * (_v_next - retuned_v_curr)[None, :]
+                retuned_v_curr[None, :]
+                + _t_grid[:, None] * (_v_next - retuned_v_curr)[None, :]
             )
             _ray_out, _ = active_device.charge_sensor_open(carrier_sign * _ray_vecs)
             _s_pos = sensor_names.index(_s_name)
@@ -788,11 +923,24 @@ def _(
         height=360 * _n_s, title_text="Step 2: Live Trajectory, Retuning & Ray Blips"
     )
     mo.ui.plotly(_live_fig)
-    return
 
 
 @app.cell
-def _(active_device_schema, get_slide_idx, get_waypoints, json, mo):
+def _(mo, SortableWaypoints):
+    sortable_waypoints = mo.ui.anywidget(SortableWaypoints())
+
+    return (sortable_waypoints,)
+
+
+@app.cell
+def _(
+    active_device_schema,
+    get_slide_idx,
+    get_waypoints,
+    json,
+    mo,
+    sortable_waypoints,
+):
     _wps = get_waypoints()
     _idx = get_slide_idx()
 
@@ -800,6 +948,7 @@ def _(active_device_schema, get_slide_idx, get_waypoints, json, mo):
         "device": active_device_schema,
         "points": _wps,
     }
+
     _shuttle_json_str = json.dumps(_shuttle_doc, indent=2)
     _device_json_str = json.dumps(active_device_schema, indent=2)
 
@@ -809,13 +958,16 @@ def _(active_device_schema, get_slide_idx, get_waypoints, json, mo):
         label="Shuttle Configuration JSON (shuttle-configuration.schema.json)",
         min_height=260,
     )
+
     apply_json_btn = mo.ui.run_button(label="Apply / Load Shuttle JSON")
+
     download_shuttle_json = mo.download(
         data=_shuttle_json_str.encode("utf-8"),
         filename="shuttle_configuration.json",
         mimetype="application/json",
         label="Export shuttle_configuration.json",
     )
+
     download_device_json = mo.download(
         data=_device_json_str.encode("utf-8"),
         filename="device.json",
@@ -825,21 +977,106 @@ def _(active_device_schema, get_slide_idx, get_waypoints, json, mo):
 
     _rows = [
         {
-            "Waypoint": f"P{i}" + (" (active)" if i == _idx else ""),
+            "Sequence": i,
+            "Waypoint": w.get("name", f"Waypoint {i}"),
             "Primary Gate": w.get("primary_gate", ""),
+            "_active": i == _idx,
             **{k: round(float(v), 5) for k, v in w.get("point", {}).items()},
         }
         for i, w in enumerate(_wps)
     ]
+
+    # Synchronize the widget with the current waypoint state.
+    sortable_waypoints.widget.rows = _rows
+
     mo.vstack(
         [
-            mo.md("### Schema-Compliant Shuttle Configuration (Import / Edit / Export)"),
-            mo.ui.table(_rows),
+            mo.md(
+                "### Schema-Compliant Shuttle Configuration (Import / Edit / Export)"
+            ),
+            mo.md("Drag the ☰ handle to reorder waypoints."),
+            sortable_waypoints,
             json_editor,
-            mo.hstack([apply_json_btn, download_shuttle_json, download_device_json]),
+            mo.hstack(
+                [
+                    apply_json_btn,
+                    download_shuttle_json,
+                    download_device_json,
+                ]
+            ),
         ]
     )
+
     return apply_json_btn, json_editor
+
+
+@app.cell
+def _(
+    sortable_waypoints,
+    get_waypoints,
+    get_slide_idx,
+    get_reorder_revision,
+    set_waypoints,
+    set_slide_idx,
+    set_last_click,
+    set_reorder_revision,
+):
+    _revision = sortable_waypoints.value.get("revision", 0)
+    _event = sortable_waypoints.value.get("event", {})
+
+    if _revision > get_reorder_revision() and _event:
+        _wps = list(get_waypoints())
+        _idx = get_slide_idx()
+
+        _type = _event.get("type")
+        _changed = False
+
+        if _type == "reorder":
+            _order = _event.get("order", [])
+
+            if len(_order) == len(_wps) and sorted(_order) == list(range(len(_wps))):
+                _new_idx = _order.index(_idx)
+
+                _wps = [_wps[i] for i in _order]
+                _idx = _new_idx
+                _changed = True
+
+        elif _type == "delete":
+            _delete_idx = _event.get("index", -1)
+
+            if (
+                isinstance(_delete_idx, int)
+                and 0 <= _delete_idx < len(_wps)
+                and len(_wps) > 1
+            ):
+                _wps.pop(_delete_idx)
+
+                if _delete_idx < _idx:
+                    _idx -= 1
+                elif _delete_idx == _idx:
+                    _idx = min(_idx, len(_wps) - 1)
+
+                _changed = True
+
+        elif _type == "rename":
+            _rename_idx = _event.get("index", -1)
+            _name = str(_event.get("name", "")).strip()
+
+            if isinstance(_rename_idx, int) and 0 <= _rename_idx < len(_wps) and _name:
+                _wps[_rename_idx] = {
+                    **_wps[_rename_idx],
+                    "name": _name,
+                }
+
+                _changed = True
+
+        # Mark the event as handled.
+        set_reorder_revision(_revision)
+
+        if _changed:
+            set_waypoints(_wps)
+            set_slide_idx(_idx)
+            set_last_click(None)
 
 
 @app.cell
@@ -864,16 +1101,36 @@ def _(
             if isinstance(_pts_raw, list) and len(_pts_raw) >= 1:
                 _normalized = []
                 for _item in _pts_raw:
-                    if isinstance(_item, dict) and "point" in _item and "static_cache" in _item:
-                        _pt_dict = {g: float(_item["point"].get(g, 0.0)) for g in all_gate_names}
+                    if (
+                        isinstance(_item, dict)
+                        and "point" in _item
+                        and "static_cache" in _item
+                    ):
+                        _pt_dict = {
+                            g: float(_item["point"].get(g, 0.0)) for g in all_gate_names
+                        }
                         _sc = _item["static_cache"]
                         _normalized.append(
                             {
-                                "primary_gate": str(_item.get("primary_gate", plunger_names[0])),
+                                "name": str(
+                                    _item.get("name", f"Waypoint {len(_normalized)}")
+                                ),
+                                "primary_gate": str(
+                                    _item.get("primary_gate", plunger_names[0])
+                                ),
                                 "static_cache": {
-                                    "v0": {g: float(_sc.get("v0", {}).get(g, 0.0)) for g in all_gate_names},
-                                    "x": {g: float(_sc.get("x", {}).get(g, 0.0)) for g in all_gate_names},
-                                    "y": {g: float(_sc.get("y", {}).get(g, 0.0)) for g in all_gate_names},
+                                    "v0": {
+                                        g: float(_sc.get("v0", {}).get(g, 0.0))
+                                        for g in all_gate_names
+                                    },
+                                    "x": {
+                                        g: float(_sc.get("x", {}).get(g, 0.0))
+                                        for g in all_gate_names
+                                    },
+                                    "y": {
+                                        g: float(_sc.get("y", {}).get(g, 0.0))
+                                        for g in all_gate_names
+                                    },
                                     "x_min": _sc.get("x_min"),
                                     "x_max": _sc.get("x_max"),
                                     "y_min": _sc.get("y_min"),
@@ -888,7 +1145,6 @@ def _(
                     set_last_click(None)
         except Exception as _e:
             print(f"Invalid JSON sequence: {_e}")
-    return
 
 
 if __name__ == "__main__":

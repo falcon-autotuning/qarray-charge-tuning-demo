@@ -25,7 +25,6 @@
   "$defs": {
     "MeasurementPoint": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "static_cache",
         "point",

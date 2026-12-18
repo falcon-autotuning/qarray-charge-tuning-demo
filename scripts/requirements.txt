@@ -8,3 +8,5 @@ scipy>=1.11.0
 matplotlib>=3.8.0
 pyyaml>=6.0
 plotly>=5.18.0
+anywidget>=0.11.0
+traitlets>=5.16.1
