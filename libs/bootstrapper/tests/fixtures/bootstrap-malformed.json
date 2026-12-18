@@ -1,0 +1,147 @@
+{
+  "device": {
+    "name": "ShuttleTestDevice",
+    "description": "Deterministic six-dot shuttle test fixture with two charge sensors.",
+    "geometry": {
+      "n_dots": 6,
+      "dots_per_sensor": 3
+    },
+    "physics": {
+      "charge_carrier": "electrons",
+      "temperature": 0.1,
+      "charging_energy": {
+        "mean": 0.005,
+        "std": 0.0002
+      },
+      "capacitances": {
+        "dot_dot": {
+          "mean": 0.15,
+          "std": 0.01
+        },
+        "dot_dot_diagonal": {
+          "mean": 0.03,
+          "std": 0.005
+        },
+        "dot_sensor": {
+          "mean": 0.08,
+          "std": 0.005
+        },
+        "sensor_gate_dot": {
+          "mean": 0.04,
+          "std": 0.003
+        }
+      }
+    },
+    whoops_sensors": {"coupling_factors": [
+      0.85,
+      0.95,
+      0.75
+    ],
+    "coulomb_peak_width": 0.0005
+  },
+  "noise": {
+    "amplitude": {
+      "mean": 0.0,
+      "std": 0.0
+    }
+  },
+  "generation": {
+    "seed": 42
+  }
+},
+"points": [
+  {
+    "primary_gate": "P1",
+    "point": {
+      "P1": -0.1,
+      "P2": -0.2,
+      "P3": -0.3,
+      "P4": -0.4,
+      "P5": -0.5,
+      "P6": -0.6
+    },
+    "static_cache": {
+      "v0": {
+        "P1": -0.1,
+        "P2": -0.2,
+        "P3": -0.3,
+        "P4": -0.4,
+        "P5": -0.5,
+        "P6": -0.6
+      },
+      "x": {
+        "P1": 1.0
+      },
+      "y": {
+        "P2": 1.0
+      },
+      "x_min": -0.02,
+      "x_max": 0.02,
+      "y_min": -0.02,
+      "y_max": 0.02
+    }
+  },
+  {
+    "primary_gate": "P3",
+    "point": {
+      "P1": -0.1,
+      "P2": -0.2,
+      "P3": -0.25,
+      "P4": -0.4,
+      "P5": -0.5,
+      "P6": -0.6
+    },
+    "static_cache": {
+      "v0": {
+        "P1": -0.1,
+        "P2": -0.2,
+        "P3": -0.25,
+        "P4": -0.4,
+        "P5": -0.5,
+        "P6": -0.6
+      },
+      "x": {
+        "P3": 1.0
+      },
+      "y": {
+        "P4": 1.0
+      },
+      "x_min": -0.02,
+      "x_max": 0.02,
+      "y_min": -0.02,
+      "y_max": 0.02
+    }
+  },
+  {
+    "primary_gate": "P5",
+    "point": {
+      "P1": -0.1,
+      "P2": -0.2,
+      "P3": -0.25,
+      "P4": -0.4,
+      "P5": -0.45,
+      "P6": -0.6
+    },
+    "static_cache": {
+      "v0": {
+        "P1": -0.1,
+        "P2": -0.2,
+        "P3": -0.25,
+        "P4": -0.4,
+        "P5": -0.45,
+        "P6": -0.6
+      },
+      "x": {
+        "P5": 1.0
+      },
+      "y": {
+        "P6": 1.0
+      },
+      "x_min": -0.02,
+      "x_max": 0.02,
+      "y_min": -0.02,
+      "y_max": 0.02
+    }
+  }
+]
+}

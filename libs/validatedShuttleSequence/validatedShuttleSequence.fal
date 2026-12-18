@@ -1,11 +1,14 @@
 import (
     "../shuttleSequence/shuttleSequence.fal"
     "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/iterator@v1.2.8"
     "github.com/falcon-autotuning/std-lib/database@v1.2.8"
     "github.com/falcon-autotuning/std-lib/error@v1.2.8"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/io@v1.2.8"
     "github.com/falcon-autotuning/std-lib/json@v1.2.8"
 ) 
 
@@ -229,7 +232,7 @@ routine ValidateUniqueTransitions(
 }
 
 routine FindBlips(
-    measurmentResponse resp,
+    MeasurementResponse resp,
 ) -> (
     Array<MeasuredSensorTransitions> sensorTransitions
 ) {
@@ -237,9 +240,247 @@ routine FindBlips(
     // TODO: Implement
 }
 
-routine BuildMeasurementRequest(point::Point startPoint, point::Point endPoint, int numSamples) -> (MeasurementRequest request) {
-    MeasurementRequest request = MeasurementRequest.New();
-    // TODO: Implement
+routine ConvertToGate(
+    string name
+) -> (
+    direction::Gate gate,
+    Err err
+) {
+    gate = nil;
+
+    Array<string> args = Array.New();
+    args.PushBack(name);
+
+    err = Err.New(
+        strings::Format(
+            "No DC voltage source knob found for gate '{}'",
+            args
+        )
+    );
+
+    // Request available instrument ports.
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+
+    knobs, meters, settings = RequestPortPayload(5000);
+
+    // Search only control knobs.
+    for i in 0:knobs.Size() {
+
+        instrumentPort::InstrumentPort port =
+            knobs.GetIndex(i);
+
+        if (
+            gate == nil &&
+            port.InstrumentType().IsDcVoltageSource() &&
+            port.PsuedoName().Name() == name
+        ) {
+            gate = direction::Gate.New(port);
+            err = nil;
+        }
+    }
+}
+
+routine FindClockPort() -> (
+    instrumentPort::InstrumentPort clockPort,
+    Err err
+) {
+    clockPort = nil;
+    err = Err.New("No clock knob found in available instrument ports");
+
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+
+    knobs, meters, settings = RequestPortPayload(5000);
+
+    for i in 0:knobs.Size() {
+        instrumentPort::InstrumentPort port = knobs.GetIndex(i);
+
+        if (
+            clockPort == nil &&
+            port.InstrumentType().IsClock()
+        ) {
+            clockPort = port;
+            err = nil;
+        }
+    }
+}
+
+routine BuildMeasurementRequest(
+    point::Point startPoint,
+    point::Point endPoint,
+    int numSamples
+) -> (
+    MeasurementRequest request,
+    Err err
+) {
+    request = nil;
+    err = nil;
+
+    Array<connection::Connection> connections =
+        startPoint.Connections();
+
+    if (numSamples < 2) {
+        err = Err.New("Measurement requires at least 2 samples");
+    } elif (connections.Size() == 0) {
+        err = Err.New("Measurement requires at least one gate");
+    } elif (startPoint.Size() != endPoint.Size()) {
+        err = Err.New("Start and end points have different dimensions");
+    }
+
+    Array<labelledDomain::LabelledDomain> domains =
+        Array.New();
+
+    map::Map<string, bool> increasing =
+        map::Map.New();
+
+    // Construct the gate-voltage domains.
+    if (err == nil) {
+
+        for i in 0:connections.Size() {
+
+            if (err == nil) {
+
+                connection::Connection conn =
+                    connections.GetIndex(i);
+
+                string name = conn.Name();
+
+                if (!endPoint.Contains(conn)) {
+                    err = Err.New(
+                        "End point is missing gate " + name
+                    );
+                } else {
+
+                    float startVoltage =
+                        startPoint.Get(conn);
+
+                    float endVoltage =
+                        endPoint.Get(conn);
+
+                    direction::Gate gate;
+                    Err gateErr;
+
+                    gate, gateErr =
+                        ConvertToGate(name);
+
+                    if (gateErr != nil) {
+                        err = gateErr;
+                    } else {
+
+                        bool isIncreasing =
+                            endVoltage > startVoltage;
+
+                        increasing.Set(
+                            name,
+                            isIncreasing
+                        );
+
+                        float lower = startVoltage;
+                        float upper = endVoltage;
+
+                        if (!isIncreasing) {
+                            lower = endVoltage;
+                            upper = startVoltage;
+                        }
+
+                        instrumentPort::InstrumentPort port =
+                            gate.Port();
+
+                        labelledDomain::LabelledDomain labelled =
+                            labelledDomain::LabelledDomain.FromPort(
+                                upper,
+                                lower,
+                                port,
+                                true,
+                                true
+                            );
+
+                        domains.PushBack(labelled);
+                    }
+                }
+            }
+        }
+    }
+
+    // Resolve the clock and construct the request.
+    if (err == nil) {
+
+        instrumentPort::InstrumentPort clockPort;
+        Err clockErr;
+
+        clockPort, clockErr = FindClockPort();
+
+        if (clockErr != nil) {
+            err = clockErr;
+        } else {
+
+            coupledLabelledDomain::CoupledLabelledDomain coupled =
+                coupledLabelledDomain::CoupledLabelledDomain.New(
+                    domains
+                );
+
+            domain::Domain sweepDomain =
+                domain::Domain.New(
+                    0.0,
+                    1.0,
+                    true,
+                    true
+                );
+
+            Array<portTransform::PortTransform> transforms =
+                Array.New();
+
+            waveform::Waveform sweep =
+                waveform::Waveform.NewCartesianWaveform1D(
+                    numSamples,
+                    coupled,
+                    increasing,
+                    transforms,
+                    sweepDomain
+                );
+
+            Array<waveform::Waveform> waveforms =
+                Array.New();
+
+            waveforms.PushBack(sweep);
+
+            Array<instrumentPort::InstrumentPort> getterPorts =
+                Array.New();
+
+            ports::Ports getters =
+                ports::Ports.New(getterPorts);
+
+            map::Map<
+                instrumentPort::InstrumentPort,
+                portTransform::PortTransform
+            > meterTransforms = map::Map.New();
+
+            domain::Domain clockDomain =
+                domain::Domain.New(
+                    0.0,
+                    1.0,
+                    true,
+                    true
+                );
+
+            labelledDomain::LabelledDomain timeDomain =
+                labelledDomain::LabelledDomain.FromPortAndDomain(
+                    clockPort,
+                    clockDomain
+                );
+
+            request = MeasurementRequest.New(
+                "Gate voltage sweep",
+                waveforms,
+                getters,
+                meterTransforms,
+                timeDomain
+            );
+        }
+    }
 }
 
 struct CoupledSensor{
@@ -261,13 +502,16 @@ struct CoupledSensor{
         JSON dots_json = JSON.NewArray();
         Err err;
 
-        for dot in _dots {
+        for i in 0:_dots.Size() {
+            direction::Gate dot = _dots.GetIndex(i);
+
             JSON dot_json;
             dot_json, err = JSON.Parse(dot.ToJSON());
             dots_json.PushBack(dot_json);
         }
 
         root.Set("dots", dots_json);
+        string dump = dots_json.Dump();
 
         JSON sensor_json;
         sensor_json, err = JSON.Parse(_sensor.ToJSON());
@@ -291,8 +535,9 @@ struct CoupledSensor{
             dot_json, err = dots_json.GetIndex(i);
 
             direction::Gate dot;
+            string dump = dot_json.Dump();
             dot = direction::Gate.NewFromJSON(
-                dot_json.Dump()
+                dump
             );
 
             dots.PushBack(dot);
@@ -517,7 +762,7 @@ autotuner ValidatedShuttleSequence(
         }
 
         MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
-        MeasurmentResponse resp =
+        MeasurementResponse resp =
             RequestMeasurement(
                 request,
                 timeoutMs
@@ -562,7 +807,7 @@ autotuner ValidatedShuttleSequence(
             terminal;
         }
         MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
-        MeasurmentResponse resp =
+        MeasurementResponse resp =
             RequestMeasurement(
                 request,
                 timeoutMs
