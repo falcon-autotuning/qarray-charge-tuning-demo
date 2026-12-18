@@ -20,5 +20,4 @@ autotuner BootstrapperLoadFailureTests -> (int passed, int failed) {
         Error e2 = t.ExpectStrEq("mock configuration loading failed", err.Message(), "Load error propagates");
         -> __end(runner, t);
     }
-    // TODO: check good path
 }

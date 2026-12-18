@@ -9,6 +9,7 @@ import (
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
     "github.com/falcon-autotuning/std-lib/json@v1.2.8"
     "github.com/falcon-autotuning/std-lib/io@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/hub@v1.2.8"
     "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
     "github.com/falcon-autotuning/std-lib/filesystem/path.fal@v1.2.8"
     "github.com/falcon-autotuning/std-lib/filesystem/file.fal@v1.2.8"

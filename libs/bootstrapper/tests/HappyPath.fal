@@ -1,0 +1,131 @@
+import (
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/strings@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/ports@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/instrumentPort@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.8"
+    "../bootstrapper.fal"
+)
+
+// Mock the final sub-autotuner.
+// The bootstrapper should execute all preceding initialization
+// and configuration logic normally.
+routine RequestPortPayload(
+    int timeout_ms
+) -> (
+    ports::Ports knobs,
+    ports::Ports meters,
+    ports::Ports settings
+) {
+    Array<instrumentPort::InstrumentPort> knobPorts = Array.New();
+    Array<instrumentPort::InstrumentPort> meterPorts = Array.New();
+    Array<instrumentPort::InstrumentPort> settingPorts = Array.New();
+
+    instrumentPort::Instrument dcSource =
+        instrumentPort::Instrument.NewDcVoltageSource();
+
+    symbolUnit::SymbolUnit volts =
+        symbolUnit::SymbolUnit.Volt();
+
+    // Mock plunger gates P1 through P20.
+    for i in 0:20 {
+        string name = "P" + strings::FromInt(i + 1);
+
+        connection::Connection conn =
+            connection::Connection.NewPlungerGate(name);
+
+        instrumentPort::InstrumentPort port =
+            instrumentPort::InstrumentPort.NewKnob(
+                name,
+                conn,
+                volts,
+                "Mock plunger gate",
+                "MockDAC",
+                dcSource
+            );
+
+        knobPorts.PushBack(port);
+    }
+
+    // Mock sensor gates S1 through S10.
+    for i in 0:10 {
+        string name = "S" + strings::FromInt(i + 1);
+
+        connection::Connection conn =
+            connection::Connection.NewPlungerGate(name);
+
+        instrumentPort::InstrumentPort port =
+            instrumentPort::InstrumentPort.NewKnob(
+                name,
+                conn,
+                volts,
+                "Mock sensor gate",
+                "MockDAC",
+                dcSource
+            );
+
+        knobPorts.PushBack(port);
+    }
+
+    knobs = ports::Ports.New(knobPorts);
+    meters = ports::Ports.New(meterPorts);
+    settings = ports::Ports.New(settingPorts);
+}
+
+mock autotuner ValidatedShuttleSequence(
+    int timeout
+) -> (
+    bool success,
+    Err err
+) {
+    success = false;
+    err = nil;
+
+    start -> validate;
+
+    state validate {
+        if (timeout == 5000) {
+            success = true;
+        } else {
+            err = Err.New("Unexpected shuttle sequence timeout");
+        }
+
+        terminal;
+    }
+}
+
+autotuner BootstrapperHappyPathTests -> (int passed, int failed) {
+    passed = 0;
+    failed = 0;
+
+    start -> __init;
+
+    state test_bootstrapper_success(TestRunner runner, TestContext t) {
+        bool success;
+        Err err;
+
+        success, err = Bootstrapper(
+            "libs/bootstrapper/tests/fixtures/bootstrap-valid.json"
+        );
+
+        string errorMessage = "No error";
+
+        if (err != nil) {
+            errorMessage = err.Message();
+        }
+
+        Error e1 = t.ExpectTrue(
+            success,
+            "Bootstrapper completes successfully: " + errorMessage
+        );
+
+        Error e2 = t.ExpectTrue(
+            err == nil,
+            "Bootstrapper returns no error: " + errorMessage
+        );
+
+        -> __end(runner, t);
+    }
+}
