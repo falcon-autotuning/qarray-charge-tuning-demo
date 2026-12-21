@@ -889,18 +889,144 @@ def _(mo):
 
 @app.cell
 def _(mo):
-    # Uncommitted V0 edits for the active shuttle slide.
+    # --------------------------------------------------
+    # Step 1: Measurement origin draft
+    # --------------------------------------------------
+
     get_shuttle_v0_draft, set_shuttle_v0_draft = mo.state({})
 
-    # Identifies which waypoint the draft belongs to.
     get_shuttle_v0_identity, set_shuttle_v0_identity = mo.state(None)
+
+    # --------------------------------------------------
+    # Step 2: Virtual-gate matrix draft
+    # --------------------------------------------------
+
+    get_shuttle_xy_draft, set_shuttle_xy_draft = mo.state({})
+
+    get_shuttle_xy_identity, set_shuttle_xy_identity = mo.state(None)
 
     return (
         get_shuttle_v0_draft,
         set_shuttle_v0_draft,
         get_shuttle_v0_identity,
         set_shuttle_v0_identity,
+        get_shuttle_xy_draft,
+        set_shuttle_xy_draft,
+        get_shuttle_xy_identity,
+        set_shuttle_xy_identity,
     )
+
+
+@app.cell
+def _(all_gate_names, charging_energy):
+
+    def normalize_shuttle_xy(source=None):
+        """
+        Return a complete virtual-gate configuration.
+
+        Missing values are replaced with defaults.
+        Existing values are preserved.
+        """
+
+        source = source if isinstance(source, dict) else {}
+
+        x_saved = source.get("x", {})
+        y_saved = source.get("y", {})
+
+        if not isinstance(x_saved, dict):
+            x_saved = {}
+
+        if not isinstance(y_saved, dict):
+            y_saved = {}
+
+        def number_or_default(value, default):
+            if value is None:
+                return float(default)
+
+            return float(value)
+
+        return {
+            "x": {
+                gate: number_or_default(
+                    x_saved.get(gate),
+                    float(i == 0),
+                )
+                for i, gate in enumerate(all_gate_names)
+            },
+            "y": {
+                gate: number_or_default(
+                    y_saved.get(gate),
+                    float(i == 1),
+                )
+                for i, gate in enumerate(all_gate_names)
+            },
+            "x_min": number_or_default(
+                source.get("x_min"),
+                -2 * charging_energy,
+            ),
+            "x_max": number_or_default(
+                source.get("x_max"),
+                6 * charging_energy,
+            ),
+            "y_min": number_or_default(
+                source.get("y_min"),
+                -2 * charging_energy,
+            ),
+            "y_max": number_or_default(
+                source.get("y_max"),
+                6 * charging_energy,
+            ),
+            "resolution": int(source.get("resolution", 55) or 55),
+        }
+
+    return (normalize_shuttle_xy,)
+
+
+@app.cell
+def _(
+    device_key,
+    get_slide_idx,
+    get_waypoints,
+    get_shuttle_xy_identity,
+    normalize_shuttle_xy,
+    set_shuttle_xy_draft,
+    set_shuttle_xy_identity,
+):
+
+    waypoints = get_waypoints()
+
+    if waypoints:
+        idx = min(
+            get_slide_idx(),
+            len(waypoints) - 1,
+        )
+
+        waypoint = waypoints[idx]
+
+        # Identify the active waypoint.
+        #
+        # Do not include the matrix values in this identity.
+        # Otherwise editing the matrix could cause a reset.
+
+        identity = (
+            device_key,
+            idx,
+        )
+
+        if get_shuttle_xy_identity() != identity:
+            saved = waypoint.get("static_cache", {})
+
+            restored = normalize_shuttle_xy(saved)
+
+            set_shuttle_xy_draft(restored)
+
+            set_shuttle_xy_identity(identity)
+
+    else:
+        if get_shuttle_xy_identity() is not None:
+            set_shuttle_xy_draft({})
+
+            set_shuttle_xy_identity(None)
 
 
 @app.cell
@@ -910,6 +1036,10 @@ def _(
     device_key,
     get_shuttle_device_key,
     get_shuttle_upload_signature,
+    set_shuttle_xy_draft,
+    set_shuttle_xy_identity,
+    set_shuttle_v0_draft,
+    set_shuttle_v0_identity,
     mo,
     plunger_names,
     set_last_click,
@@ -951,6 +1081,11 @@ def _(
         )
         set_waypoints(_pts)
         set_slide_idx(0)
+        set_shuttle_xy_draft({})
+        set_shuttle_xy_identity(None)
+
+        set_shuttle_v0_draft({})
+        set_shuttle_v0_identity(None)
         set_last_click(None)
         set_shuttle_device_key(device_key)
         set_shuttle_upload_signature(upload_signature)
@@ -1008,7 +1143,232 @@ def _(
 @app.cell
 def _(
     all_gate_names,
-    charging_energy,
+    get_shuttle_xy_draft,
+    get_shuttle_xy_identity,
+    mo,
+    normalize_shuttle_xy,
+    set_shuttle_xy_draft,
+):
+
+    # --------------------------------------------------
+    # Read the authoritative working configuration
+    # --------------------------------------------------
+
+    draft = normalize_shuttle_xy(get_shuttle_xy_draft())
+
+    # The identity is read intentionally so that changing
+    # slides reconstructs the controls from the restored
+    # waypoint configuration.
+    #
+    # The draft itself is NOT a reactive dependency here.
+    # Its getter is used to read the current value when
+    # this cell executes.
+
+    _identity = get_shuttle_xy_identity()
+
+    # --------------------------------------------------
+    # Persistent update callbacks
+    # --------------------------------------------------
+
+    def update_axis(axis, gate):
+
+        def callback(value):
+
+            current = normalize_shuttle_xy(get_shuttle_xy_draft())
+
+            updated = {
+                **current,
+                axis: dict(current[axis]),
+            }
+
+            new_value = float(value)
+
+            old_value = float(updated[axis][gate])
+
+            if abs(old_value - new_value) <= 1e-12:
+                return
+
+            updated[axis][gate] = new_value
+
+            set_shuttle_xy_draft(updated)
+
+        return callback
+
+    def update_bound(key):
+
+        def callback(value):
+
+            current = normalize_shuttle_xy(get_shuttle_xy_draft())
+
+            new_value = float(value)
+
+            old_value = float(current[key])
+
+            if abs(old_value - new_value) <= 1e-12:
+                return
+
+            updated = {
+                **current,
+                key: new_value,
+            }
+
+            set_shuttle_xy_draft(updated)
+
+        return callback
+
+    def update_resolution(value):
+
+        current = normalize_shuttle_xy(get_shuttle_xy_draft())
+
+        new_value = int(value)
+
+        if current["resolution"] == new_value:
+            return
+
+        set_shuttle_xy_draft(
+            {
+                **current,
+                "resolution": new_value,
+            }
+        )
+
+    # --------------------------------------------------
+    # X direction
+    # --------------------------------------------------
+
+    shuttle_x_controls = mo.ui.dictionary(
+        {
+            gate: mo.ui.number(
+                value=float(draft["x"][gate]),
+                step=0.05,
+                debounce=True,
+                on_change=update_axis("x", gate),
+            )
+            for gate in all_gate_names
+        }
+    )
+
+    # --------------------------------------------------
+    # Y direction
+    # --------------------------------------------------
+
+    shuttle_y_controls = mo.ui.dictionary(
+        {
+            gate: mo.ui.number(
+                value=float(draft["y"][gate]),
+                step=0.05,
+                debounce=True,
+                on_change=update_axis("y", gate),
+            )
+            for gate in all_gate_names
+        }
+    )
+
+    # --------------------------------------------------
+    # CSD domain
+    # --------------------------------------------------
+
+    shuttle_x_min = mo.ui.number(
+        value=float(draft["x_min"]),
+        step=0.005,
+        debounce=True,
+        label="x min",
+        on_change=update_bound("x_min"),
+    )
+
+    shuttle_x_max = mo.ui.number(
+        value=float(draft["x_max"]),
+        step=0.005,
+        debounce=True,
+        label="x max",
+        on_change=update_bound("x_max"),
+    )
+
+    shuttle_y_min = mo.ui.number(
+        value=float(draft["y_min"]),
+        step=0.005,
+        debounce=True,
+        label="y min",
+        on_change=update_bound("y_min"),
+    )
+
+    shuttle_y_max = mo.ui.number(
+        value=float(draft["y_max"]),
+        step=0.005,
+        debounce=True,
+        label="y max",
+        on_change=update_bound("y_max"),
+    )
+
+    shuttle_csd_res = mo.ui.slider(
+        35,
+        105,
+        step=10,
+        value=int(draft["resolution"]),
+        label="2D CSD Resolution",
+        on_change=update_resolution,
+    )
+
+    # --------------------------------------------------
+    # Matrix display
+    # --------------------------------------------------
+
+    shuttle_xy_panel = mo.vstack(
+        [
+            mo.md(
+                r"### Virtual Gate Directions: "
+                r"$\mathbf{V}=\mathbf{V}_{0,k}"
+                r"+x\mathbf{X}+y\mathbf{Y}$"
+            ),
+            mo.hstack(
+                [mo.md("**Axis**")] + [mo.md(f"**{gate}**") for gate in all_gate_names],
+                widths="equal",
+            ),
+            mo.hstack(
+                [mo.md("**X**")]
+                + [shuttle_x_controls[gate] for gate in all_gate_names],
+                widths="equal",
+            ),
+            mo.hstack(
+                [mo.md("**Y**")]
+                + [shuttle_y_controls[gate] for gate in all_gate_names],
+                widths="equal",
+            ),
+        ]
+    )
+
+    shuttle_csd_controls_panel = mo.vstack(
+        [
+            shuttle_xy_panel,
+            mo.hstack(
+                [
+                    shuttle_x_min,
+                    shuttle_x_max,
+                    shuttle_y_min,
+                    shuttle_y_max,
+                    shuttle_csd_res,
+                ],
+                justify="start",
+                gap=2,
+            ),
+        ]
+    )
+
+    return (
+        shuttle_x_controls,
+        shuttle_y_controls,
+        shuttle_x_min,
+        shuttle_x_max,
+        shuttle_y_min,
+        shuttle_y_max,
+        shuttle_csd_res,
+        shuttle_csd_controls_panel,
+    )
+
+
+@app.cell
+def _(
+    all_gate_names,
     get_slide_idx,
     get_waypoints,
     get_shuttle_v0_draft,
@@ -1093,103 +1453,6 @@ def _(
     )
 
     # --------------------------------------------------
-    # Step 2: Virtual gate directions and CSD domain
-    # --------------------------------------------------
-
-    shuttle_x_controls = mo.ui.dictionary(
-        {
-            g: mo.ui.number(
-                value=float(i == 0),
-                step=0.05,
-                debounce=True,
-            )
-            for i, g in enumerate(all_gate_names)
-        }
-    )
-
-    shuttle_y_controls = mo.ui.dictionary(
-        {
-            g: mo.ui.number(
-                value=float(i == 1),
-                step=0.05,
-                debounce=True,
-            )
-            for i, g in enumerate(all_gate_names)
-        }
-    )
-
-    shuttle_x_min = mo.ui.number(
-        value=round(-2 * charging_energy, 4),
-        step=0.005,
-        label="x min",
-    )
-
-    shuttle_x_max = mo.ui.number(
-        value=round(6 * charging_energy, 4),
-        step=0.005,
-        label="x max",
-    )
-
-    shuttle_y_min = mo.ui.number(
-        value=round(-2 * charging_energy, 4),
-        step=0.005,
-        label="y min",
-    )
-
-    shuttle_y_max = mo.ui.number(
-        value=round(6 * charging_energy, 4),
-        step=0.005,
-        label="y max",
-    )
-
-    shuttle_csd_res = mo.ui.slider(
-        35,
-        105,
-        step=10,
-        value=55,
-        label="2D CSD Resolution",
-    )
-
-    shuttle_xy_panel = mo.vstack(
-        [
-            mo.md(
-                r"### Virtual Gate Directions: "
-                r"$\mathbf{V}=\mathbf{V}_{0,k}"
-                r"+x\mathbf{X}+y\mathbf{Y}$"
-            ),
-            mo.hstack(
-                [mo.md("**Axis**")] + [mo.md(f"**{g}**") for g in all_gate_names],
-                widths="equal",
-            ),
-            mo.hstack(
-                [mo.md("**X**")] + [shuttle_x_controls[g] for g in all_gate_names],
-                widths="equal",
-            ),
-            mo.hstack(
-                [mo.md("**Y**")] + [shuttle_y_controls[g] for g in all_gate_names],
-                widths="equal",
-            ),
-        ]
-    )
-
-    shuttle_csd_controls_panel = mo.vstack(
-        [
-            shuttle_xy_panel,
-            mo.hstack(
-                [
-                    shuttle_x_min,
-                    shuttle_x_max,
-                    shuttle_y_min,
-                    shuttle_y_max,
-                    shuttle_csd_res,
-                ],
-                justify="start",
-                gap=2,
-            ),
-        ]
-    )
-
-    # --------------------------------------------------
     # Step 3: Trajectory confirmation controls
     # --------------------------------------------------
 
@@ -1219,17 +1482,9 @@ def _(
     return (
         primary_gate_selector,
         shuttle_v0_controls,
-        shuttle_x_controls,
-        shuttle_y_controls,
-        shuttle_x_min,
-        shuttle_x_max,
-        shuttle_y_min,
-        shuttle_y_max,
-        shuttle_csd_res,
         shuttle_retune_span,
         shuttle_blip_prominence,
         shuttle_v0_panel,
-        shuttle_csd_controls_panel,
         shuttle_confirmation_controls,
     )
 
@@ -1590,6 +1845,8 @@ def _(
     csd_charts,
     get_last_click,
     get_waypoints,
+    get_shuttle_xy_draft,
+    normalize_shuttle_xy,
     np,
     primary_gate_selector,
     retuned_v_curr,
@@ -1605,30 +1862,32 @@ def _(
     y_vec,
     view_mode,
 ):
-    def build_measurement_point(pt_vec, v0_vec, gate, name):
+    def build_measurement_point(
+        pt_vec,
+        v0_vec,
+        gate,
+        name,
+    ):
+
+        xy = normalize_shuttle_xy(get_shuttle_xy_draft())
+
         return {
             "name": name,
             "primary_gate": gate,
             "static_cache": {
                 "v0": {
-                    _g: round(float(v0_vec[_i]), 6)
-                    for _i, _g in enumerate(all_gate_names)
+                    g: round(float(v0_vec[i]), 6) for i, g in enumerate(all_gate_names)
                 },
-                "x": {
-                    _g: round(float(x_vec[_i]), 6)
-                    for _i, _g in enumerate(all_gate_names)
-                },
-                "y": {
-                    _g: round(float(y_vec[_i]), 6)
-                    for _i, _g in enumerate(all_gate_names)
-                },
-                "x_min": shuttle_x_min.value,
-                "x_max": shuttle_x_max.value,
-                "y_min": shuttle_y_min.value,
-                "y_max": shuttle_y_max.value,
+                "x": {g: round(float(xy["x"][g]), 6) for g in all_gate_names},
+                "y": {g: round(float(xy["y"][g]), 6) for g in all_gate_names},
+                "x_min": float(xy["x_min"]),
+                "x_max": float(xy["x_max"]),
+                "y_min": float(xy["y_min"]),
+                "y_max": float(xy["y_max"]),
+                "resolution": int(xy["resolution"]),
             },
             "point": {
-                _g: round(float(pt_vec[_i]), 6) for _i, _g in enumerate(all_gate_names)
+                g: round(float(pt_vec[i]), 6) for i, g in enumerate(all_gate_names)
             },
         }
 
@@ -1737,6 +1996,10 @@ def _(
     set_shuttle_v0_identity,
     get_shuttle_v0_draft,
     set_retune_center_identity,
+    get_shuttle_xy_draft,
+    normalize_shuttle_xy,
+    set_shuttle_xy_draft,
+    set_shuttle_xy_identity,
     shuttle_x_min,
     shuttle_x_max,
     shuttle_y_min,
@@ -1748,9 +2011,21 @@ def _(
     manual_y = mo.ui.number(value=0.0, step=0.002, label="Manual y")
 
     def prev(_):
-        set_slide_idx(max(0, get_slide_idx() - 1))
 
+        current_idx = get_slide_idx()
+
+        if current_idx <= 0:
+            return
+
+        set_slide_idx(current_idx - 1)
+
+        # Force restoration from the previous waypoint.
+        set_shuttle_v0_draft({})
         set_shuttle_v0_identity(None)
+
+        set_shuttle_xy_draft({})
+        set_shuttle_xy_identity(None)
+
         set_retune_center_identity(None)
 
         set_last_click(None)
@@ -1796,20 +2071,35 @@ def _(
 
         static_cache["v0"] = dict(confirmed_v0)
 
+        # --------------------------------------------------
+        # Commit the working XY configuration
+        # --------------------------------------------------
+
+        xy_draft = normalize_shuttle_xy(get_shuttle_xy_draft())
+
         static_cache["x"] = {
-            gate: round(float(x_vec[i]), 6) for i, gate in enumerate(all_gate_names)
+            gate: round(
+                float(xy_draft["x"][gate]),
+                6,
+            )
+            for gate in all_gate_names
         }
 
         static_cache["y"] = {
-            gate: round(float(y_vec[i]), 6) for i, gate in enumerate(all_gate_names)
+            gate: round(
+                float(xy_draft["y"][gate]),
+                6,
+            )
+            for gate in all_gate_names
         }
 
         static_cache.update(
             {
-                "x_min": float(shuttle_x_min.value),
-                "x_max": float(shuttle_x_max.value),
-                "y_min": float(shuttle_y_min.value),
-                "y_max": float(shuttle_y_max.value),
+                "x_min": float(xy_draft["x_min"]),
+                "x_max": float(xy_draft["x_max"]),
+                "y_min": float(xy_draft["y_min"]),
+                "y_max": float(xy_draft["y_max"]),
+                "resolution": int(xy_draft["resolution"]),
             }
         )
 
@@ -1831,15 +2121,34 @@ def _(
         # its newly propagated voltages.
         set_shuttle_v0_draft({})
         set_shuttle_v0_identity(None)
+
+        set_shuttle_xy_draft({})
+        set_shuttle_xy_identity(None)
+
         set_retune_center_identity(None)
 
         set_last_click(None)
 
     def reset(_):
-        if get_waypoints():
-            set_waypoints([get_waypoints()[0]])
-            set_slide_idx(0)
-            set_last_click(None)
+
+        waypoints = get_waypoints()
+
+        if not waypoints:
+            return
+
+        set_waypoints([copy.deepcopy(waypoints[0])])
+
+        set_slide_idx(0)
+
+        set_shuttle_v0_draft({})
+        set_shuttle_v0_identity(None)
+
+        set_shuttle_xy_draft({})
+        set_shuttle_xy_identity(None)
+
+        set_retune_center_identity(None)
+
+        set_last_click(None)
 
     def apply_manual(_):
         if retuned_v_curr is None or not get_waypoints():
@@ -2189,6 +2498,11 @@ def _(
     set_waypoints,
     set_widget_revision,
     sortable_waypoints,
+    set_shuttle_xy_draft,
+    set_shuttle_xy_identity,
+    set_shuttle_v0_draft,
+    set_shuttle_v0_identity,
+    set_retune_center_identity,
 ):
     rev = sortable_waypoints.value.get("revision", 0)
     event = sortable_waypoints.value.get("event", {})
@@ -2221,7 +2535,20 @@ def _(
         set_widget_revision(rev)
         if _changed:
             set_waypoints(_wps)
+
             set_slide_idx(_idx)
+
+            # The active waypoint may now be different,
+            # even if its numerical index is unchanged.
+
+            set_shuttle_xy_draft({})
+            set_shuttle_xy_identity(None)
+
+            set_shuttle_v0_draft({})
+            set_shuttle_v0_identity(None)
+
+            set_retune_center_identity(None)
+
             set_last_click(None)
 
 
@@ -2235,6 +2562,11 @@ def _(
     set_last_click,
     set_slide_idx,
     set_waypoints,
+    set_shuttle_xy_draft,
+    set_shuttle_xy_identity,
+    set_shuttle_v0_draft,
+    set_shuttle_v0_identity,
+    set_retune_center_identity,
 ):
     if apply_json_btn.value:
         try:
@@ -2272,12 +2604,23 @@ def _(
                                 key: sc.get(key)
                                 for key in ("x_min", "x_max", "y_min", "y_max")
                             },
+                            "resolution": int(sc.get("resolution") or 55),
                         },
                     }
                 )
-            set_waypoints(normalized)
-            set_slide_idx(0)
-            set_last_click(None)
+                set_waypoints(normalized)
+
+                set_slide_idx(0)
+
+                set_shuttle_xy_draft({})
+                set_shuttle_xy_identity(None)
+
+                set_shuttle_v0_draft({})
+                set_shuttle_v0_identity(None)
+
+                set_retune_center_identity(None)
+
+                set_last_click(None)
         except Exception as e:
             print(f"Invalid shuttle JSON: {e}")
 
