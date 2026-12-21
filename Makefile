@@ -94,7 +94,7 @@ help:
 # Launches NATS broker, instrument-hub with falcon-qarray-device plugin,
 # runs the 1D ray measurement test in Falcon, and cleans up.
 .PHONY: test-e2e test-roundtrip
-test-e2e:
+test-e2e: vcpkg-bootstrap
 	@N_DOTS=3 TEST_FILE="$(CURDIR)/tests/test_e2e_roundtrip.fal" bash scripts/run_e2e_roundtrip.sh
 	@N_DOTS=6 TEST_FILE="$(CURDIR)/tests/test_e2e_multi_sensor.fal" bash scripts/run_e2e_roundtrip.sh
 
