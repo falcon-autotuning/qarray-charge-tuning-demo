@@ -24,6 +24,15 @@ routine OnePeakTrace() -> (farray::FArray trace) {
     trace = farray::FArrayTestHelpers.NewFromFloats(values);
 }
 
+routine UniformRippleTrace() -> (farray::FArray trace) {
+    array::Array<float> values = array::Array.New();
+    for i in 0:6 {
+        values.PushBack(0.1);
+        values.PushBack(0.2);
+    }
+    trace = farray::FArrayTestHelpers.NewFromFloats(values);
+}
+
 routine PointAtP1(float voltage) -> (point::Point p) {
     connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
     symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
@@ -111,6 +120,238 @@ autotuner BlipAnalysisCanFindBlip -> (int passed, int failed) {
                 "LabelledMeasuredArray interface interpolates the peak to the midpoint"
             );
         }
+
+        -> __end(runner, t);
+    }
+
+    state test_count_ray_blips(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // Flat trace -> 0 blips
+        array::Array<float> flatValues = array::Array.New();
+        flatValues.PushBack(0.0);
+        flatValues.PushBack(0.0);
+        flatValues.PushBack(0.0);
+        flatValues.PushBack(0.0);
+        flatValues.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray flatTrace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(flatValues)
+            );
+        t.ExpectIntEq(
+            0,
+            blipAnalysis::CountRayBlips(flatTrace, 2.5),
+            "Flat trace detects 0 blips"
+        );
+
+        // Single peak -> 1 blip
+        labelledMeasuredArray::LabelledMeasuredArray onePeak =
+            labelledMeasuredArray::LabelledMeasuredArray.New(OnePeakTrace());
+        t.ExpectIntEq(
+            1,
+            blipAnalysis::CountRayBlips(onePeak, 0.0),
+            "Single-peak trace detects 1 blip"
+        );
+
+        // Two well-separated peaks -> 2 blips
+        array::Array<float> twoValues = array::Array.New();
+        twoValues.PushBack(0.0);
+        twoValues.PushBack(10.0);
+        twoValues.PushBack(0.0);
+        twoValues.PushBack(0.0);
+        twoValues.PushBack(10.0);
+        twoValues.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray twoPeak =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(twoValues)
+            );
+        t.ExpectIntEq(
+            2,
+            blipAnalysis::CountRayBlips(twoPeak, 0.0),
+            "Two-peak trace detects 2 blips"
+        );
+
+        -> __end(runner, t);
+    }
+
+    state test_count_ray_blips_short_and_edge_cases(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // Length 2 (< 3) -> 0 blips
+        array::Array<float> len2Values = array::Array.New();
+        len2Values.PushBack(10.0);
+        len2Values.PushBack(10.0);
+        labelledMeasuredArray::LabelledMeasuredArray len2Trace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(len2Values)
+            );
+        t.ExpectIntEq(
+            0,
+            blipAnalysis::CountRayBlips(len2Trace, 0.0),
+            "Length-2 trace detects 0 blips"
+        );
+
+        // Edge-only spikes (index 0 and n-1) are not interior local maxima -> 0 blips
+        array::Array<float> edgeValues = array::Array.New();
+        edgeValues.PushBack(10.0);
+        edgeValues.PushBack(0.0);
+        edgeValues.PushBack(0.0);
+        edgeValues.PushBack(0.0);
+        edgeValues.PushBack(10.0);
+        labelledMeasuredArray::LabelledMeasuredArray edgeTrace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(edgeValues)
+            );
+        t.ExpectIntEq(
+            0,
+            blipAnalysis::CountRayBlips(edgeTrace, 0.0),
+            "Edge-only spikes detect 0 blips"
+        );
+
+        -> __end(runner, t);
+    }
+
+    state test_count_ray_blips_negative_and_mixed_peaks(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // Negative peak alone -> 1 blip (uses |signal|)
+        array::Array<float> negValues = array::Array.New();
+        negValues.PushBack(0.0);
+        negValues.PushBack(0.0);
+        negValues.PushBack(-8.0);
+        negValues.PushBack(0.0);
+        negValues.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray negTrace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(negValues)
+            );
+        t.ExpectIntEq(
+            1,
+            blipAnalysis::CountRayBlips(negTrace, 0.0),
+            "Negative peak detects 1 blip"
+        );
+
+        // Mixed positive and negative peaks -> 2 blips
+        array::Array<float> mixedValues = array::Array.New();
+        mixedValues.PushBack(0.0);
+        mixedValues.PushBack(9.0);
+        mixedValues.PushBack(0.0);
+        mixedValues.PushBack(0.0);
+        mixedValues.PushBack(-9.0);
+        mixedValues.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray mixedTrace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(mixedValues)
+            );
+        t.ExpectIntEq(
+            2,
+            blipAnalysis::CountRayBlips(mixedTrace, 0.0),
+            "Mixed positive and negative peaks detect 2 blips"
+        );
+
+        -> __end(runner, t);
+    }
+
+    state test_plateau_peak_counts_once_and_centers(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // Plateau at indices 2, 3, 4 in length-7 array -> center index 3 (frac = 0.5 -> 0.0V)
+        array::Array<float> plateauValues = array::Array.New();
+        plateauValues.PushBack(0.0);
+        plateauValues.PushBack(0.0);
+        plateauValues.PushBack(10.0);
+        plateauValues.PushBack(10.0);
+        plateauValues.PushBack(10.0);
+        plateauValues.PushBack(0.0);
+        plateauValues.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray plateauTrace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(plateauValues)
+            );
+
+        t.ExpectIntEq(
+            1,
+            blipAnalysis::CountRayBlips(plateauTrace, 0.0),
+            "Plateau peak counts as a single blip"
+        );
+
+        point::Point startPoint = PointAtP1(-1.0);
+        point::Point endPoint = PointAtP1(1.0);
+        array::Array<point::Point> blips =
+            blipAnalysis::AnalyzeRayBlips(plateauTrace, startPoint, endPoint, 0.0);
+        t.ExpectIntEq(1, blips.Size(), "AnalyzeRayBlips returns 1 point for plateau");
+        if (blips.Size() > 0) {
+            connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
+            t.ExpectFloatEq(
+                0.0,
+                blips.GetIndex(0).Get(p1),
+                0.0001,
+                "Plateau blip interpolates to plateau center"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_threshold_filters_small_peak_and_keeps_large(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // One tall peak (20.0) and one small bump (2.0) on a flat zero baseline
+        array::Array<float> values = array::Array.New();
+        values.PushBack(0.0);
+        values.PushBack(2.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(20.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        values.PushBack(0.0);
+        labelledMeasuredArray::LabelledMeasuredArray trace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(
+                farray::FArrayTestHelpers.NewFromFloats(values)
+            );
+
+        // At thresholdSigma=0.0, both exceed the mean
+        t.ExpectIntEq(
+            2,
+            blipAnalysis::CountRayBlips(trace, 0.0),
+            "Low threshold keeps both small and large peaks"
+        );
+        // At default thresholdSigma=2.5, only the tall peak passes
+        t.ExpectIntEq(
+            1,
+            blipAnalysis::CountRayBlips(trace, 2.5),
+            "Default 2.5-sigma threshold rejects small bump and keeps tall peak"
+        );
+
+        -> __end(runner, t);
+    }
+
+    state test_uniform_ripple_has_no_false_positives_at_default_threshold(
+        TestRunner runner,
+        TestContext t
+    ) {
+        // Small alternating ripple [0.1, 0.2, 0.1, 0.2, ...] should not trigger 2.5-sigma
+        labelledMeasuredArray::LabelledMeasuredArray trace =
+            labelledMeasuredArray::LabelledMeasuredArray.New(UniformRippleTrace());
+
+        t.ExpectIntEq(
+            0,
+            blipAnalysis::CountRayBlips(trace, 2.5),
+            "Uniform low-amplitude ripple yields 0 blips at 2.5-sigma"
+        );
 
         -> __end(runner, t);
     }

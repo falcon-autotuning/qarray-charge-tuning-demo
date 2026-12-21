@@ -27,3 +27,10 @@ routine AnalyzeFArrayRayBlips(
   point::Point endPoint,
   float thresholdSigma
 ) -> (array::Array<point::Point> blipPoints)
+
+// Counts detected blip peaks in a measured 1D ray trace without requiring
+// start/end coordinates.
+routine CountRayBlips(
+  labelledMeasuredArray::LabelledMeasuredArray trace,
+  float thresholdSigma
+) -> (int count)

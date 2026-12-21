@@ -248,4 +248,38 @@ void AnalyzeFArrayRayBlips(const FalconParamEntry *params, int32_t param_count,
   pack_point_array(std::move(blip_points), out, oc);
 }
 
+void CountRayBlips(const FalconParamEntry *params, int32_t param_count,
+                   FalconResultSlot *out, int32_t *oc) {
+  auto pm = unpack_params(params, param_count);
+
+  auto it_trace = pm.find("trace");
+  if (it_trace == pm.end()) {
+    throw std::runtime_error("CountRayBlips: 'trace' param not found");
+  }
+  auto trace_inst = std::get<std::shared_ptr<StructInstance>>(it_trace->second);
+  auto lma = std::static_pointer_cast<LabelledMeasuredArray>(trace_inst->native_handle.value());
+
+  double threshold_sigma = 2.5;
+  auto it_thresh = pm.find("thresholdSigma");
+  if (it_thresh != pm.end()) {
+    if (std::holds_alternative<double>(it_thresh->second)) {
+      threshold_sigma = std::get<double>(it_thresh->second);
+    } else if (std::holds_alternative<int64_t>(it_thresh->second)) {
+      threshold_sigma = static_cast<double>(std::get<int64_t>(it_thresh->second));
+    }
+  }
+
+  const auto &farray_data = lma->data();
+  std::vector<double> signal(farray_data.begin(), farray_data.end());
+
+  auto peak_indices = detect_blip_peaks(signal, threshold_sigma);
+  spdlog::info("CountRayBlips: detected {} peaks along ray trace of size {}",
+               peak_indices.size(), signal.size());
+
+  out[0] = {};
+  out[0].tag = FALCON_TYPE_INT;
+  out[0].value.int_val = static_cast<int64_t>(peak_indices.size());
+  *oc = 1;
+}
+
 } // extern "C"

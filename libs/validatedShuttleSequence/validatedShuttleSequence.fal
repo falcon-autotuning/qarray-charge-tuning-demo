@@ -1,5 +1,6 @@
 import (
     "../shuttleSequence/shuttleSequence.fal"
+    "../blipAnalysis/blipAnalysis.fal"
     "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.8"
     "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.8"
     "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
@@ -231,13 +232,68 @@ routine ValidateUniqueTransitions(
     }
 }
 
+routine FindMeterGate(
+    string name
+) -> (
+    direction::Gate gate,
+    Err err
+) {
+    gate = nil;
+
+    Array<string> args = Array.New();
+    args.PushBack(name);
+
+    err = Err.New(
+        strings::Format(
+            "No meter port found for readout '{}'",
+            args
+        )
+    );
+
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+
+    knobs, meters, settings = RequestPortPayload(5000);
+
+    for i in 0:meters.Size() {
+        instrumentPort::InstrumentPort port = meters.GetIndex(i);
+
+        if (
+            gate == nil &&
+            port.PsuedoName().Name() == name
+        ) {
+            gate = direction::Gate.New(port);
+            err = nil;
+        }
+    }
+}
+
 routine FindBlips(
     MeasurementResponse resp,
 ) -> (
     Array<MeasuredSensorTransitions> sensorTransitions
 ) {
     sensorTransitions = Array.New();
-    // TODO: Implement
+    float thresholdSigma = 2.5;
+
+    Array<labelledMeasuredArray::LabelledMeasuredArray> traces = resp.Arrays();
+
+    for i in 0:traces.Size() {
+        labelledMeasuredArray::LabelledMeasuredArray trace = traces.GetIndex(i);
+        string readoutName = trace.Connection().Name();
+
+        direction::Gate sensor;
+        Err meterErr;
+        sensor, meterErr = FindMeterGate(readoutName);
+
+        if (meterErr == nil) {
+            int count = blipAnalysis::CountRayBlips(trace, thresholdSigma);
+            sensorTransitions.PushBack(
+                MeasuredSensorTransitions.New(sensor, count)
+            );
+        }
+    }
 }
 
 routine ConvertToGate(

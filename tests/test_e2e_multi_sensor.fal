@@ -17,6 +17,7 @@ import (
     "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8"
     "github.com/falcon-autotuning/std-lib/hub@v1.2.8"
     "github.com/falcon-autotuning/std-lib/testing@v1.2.8"
+    "../libs/blipAnalysis/blipAnalysis.fal"
 )
 
 autotuner TestE2EMultiSensor -> (int passed, int failed) {
@@ -128,6 +129,12 @@ autotuner TestE2EMultiSensor -> (int passed, int failed) {
         t.ExpectStrEq(trace1.Connection().Name(), "O2", "Second measured array is labelled for O2");
         t.ExpectTrue(trace0.Max() > trace0.Min(), "O1 QArray trace has non-trivial signal variation");
         t.ExpectTrue(trace1.Max() > trace1.Min(), "O2 QArray trace has non-trivial signal variation");
+
+        // Run blipAnalysis::CountRayBlips directly on both live sensor traces
+        int count0 = blipAnalysis::CountRayBlips(trace0, 2.5);
+        int count1 = blipAnalysis::CountRayBlips(trace1, 2.5);
+        t.ExpectTrue(count0 >= 0, "O1 CountRayBlips returns non-negative count");
+        t.ExpectTrue(count1 >= 0, "O2 CountRayBlips returns non-negative count");
 
         -> __end(runner, t);
     }
