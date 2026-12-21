@@ -20,6 +20,7 @@ def _():
     from scipy.signal import find_peaks
 
     import generate_device_config
+    from sensor_retuner import SensorRetuner
     from sortable_waypoints import SortableWaypoints
 
     return (
@@ -36,6 +37,7 @@ def _():
         WhiteNoise,
         generate_device_config,
         SortableWaypoints,
+        SensorRetuner,
     )
 
 
@@ -480,9 +482,9 @@ def _(
         v_end = np.array([values[f"{_g}_end"] for _g in all_gate_names], dtype=float)
         lam = np.linspace(0, 1, int(resolution_slider.value))
         _vg = v_start[None, :] + lam[:, None] * (v_end - v_start)[None, :]
-        sensor, ideal = active_device.charge_sensor_open(carrier_sign * _vg)
+        _sensor, ideal = active_device.charge_sensor_open(carrier_sign * _vg)
         final_charges = ideal[-1].astype(int)
-        blip_signal = np.abs(np.gradient(sensor[:, 0], lam))
+        blip_signal = np.abs(np.gradient(_sensor[:, 0], lam))
         threshold = max(0.18, float(np.median(blip_signal) + 2 * np.std(blip_signal)))
         _peaks, _ = find_peaks(
             blip_signal,
@@ -566,7 +568,7 @@ def _(
                     label="|gradient CSD|",
                 )
             _ax = ray_fig.add_subplot(gs[n_sensors + _s, :])
-            _sig = np.gradient(sensor[:, _s], lam)
+            _sig = np.gradient(_sensor[:, _s], lam)
             _ax.plot(lam, _sig, label=f"S{_s + 1} dI/dlambda")
             _ax.axhline(threshold, color="red", linestyle=":", label="Threshold")
             _ax.set(
@@ -888,6 +890,22 @@ def _(mo):
 
 
 @app.cell
+def _(mo):
+    # Uncommitted V0 edits for the active shuttle slide.
+    get_shuttle_v0_draft, set_shuttle_v0_draft = mo.state({})
+
+    # Identifies which waypoint the draft belongs to.
+    get_shuttle_v0_identity, set_shuttle_v0_identity = mo.state(None)
+
+    return (
+        get_shuttle_v0_draft,
+        set_shuttle_v0_draft,
+        get_shuttle_v0_identity,
+        set_shuttle_v0_identity,
+    )
+
+
+@app.cell
 def _(
     all_gate_names,
     charging_energy,
@@ -906,7 +924,7 @@ def _(
 ):
     def default_waypoint():
         p0 = {
-            _g: round(-4 * charging_energy, 5) if _g.startswith("P") else 0.0
+            _g: round(-4 * charging_energy, 6) if _g.startswith("P") else 0.0
             for _g in all_gate_names
         }
         return {
@@ -942,56 +960,207 @@ def _(
 
 
 @app.cell
-def _(all_gate_names, charging_energy, mo, plunger_names):
-    primary_gate_selector = mo.ui.dropdown(
-        options=plunger_names, value=plunger_names[0], label="Primary Gate"
+def _(
+    all_gate_names,
+    get_slide_idx,
+    get_waypoints,
+    get_shuttle_v0_identity,
+    set_shuttle_v0_draft,
+    set_shuttle_v0_identity,
+):
+    _waypoints = get_waypoints()
+
+    if _waypoints:
+        _idx = min(
+            get_slide_idx(),
+            len(_waypoints) - 1,
+        )
+
+        _wp = _waypoints[_idx]
+
+        _point = _wp.get("point", {})
+
+        _static_v0 = _wp.get(
+            "static_cache",
+            {},
+        ).get("v0", {})
+
+        _saved = {
+            gate: float(
+                _point.get(
+                    gate,
+                    _static_v0.get(gate, 0.0),
+                )
+            )
+            for gate in all_gate_names
+        }
+
+        _identity = (
+            _idx,
+            tuple(float(_saved.get(g, 0.0)) for g in all_gate_names),
+        )
+
+        if get_shuttle_v0_identity() != _identity:
+            _draft = {g: float(_saved.get(g, 0.0)) for g in all_gate_names}
+
+            set_shuttle_v0_draft(_draft)
+            set_shuttle_v0_identity(_identity)
+
+
+@app.cell
+def _(
+    all_gate_names,
+    charging_energy,
+    get_slide_idx,
+    get_waypoints,
+    get_shuttle_v0_draft,
+    set_shuttle_v0_draft,
+    mo,
+    plunger_names,
+):
+    _waypoints = get_waypoints()
+
+    _idx = min(
+        get_slide_idx(),
+        max(0, len(_waypoints) - 1),
     )
+
+    _draft = get_shuttle_v0_draft()
+
+    _saved = _waypoints[_idx].get("point", {}) if _waypoints else {}
+
+    initial_v0 = {
+        g: float(
+            _draft.get(
+                g,
+                _saved.get(g, 0.0),
+            )
+        )
+        for g in all_gate_names
+    }
+
+    def update_v0(gate):
+        def callback(value):
+            current = dict(get_shuttle_v0_draft())
+            new_value = float(value)
+            old_value = current.get(gate)
+            if old_value is None or abs(float(old_value) - new_value) > 1e-9:
+                current[gate] = new_value
+                set_shuttle_v0_draft(current)
+
+        return callback
+
+    shuttle_v0_controls = mo.ui.dictionary(
+        {
+            g: mo.ui.number(
+                value=float(initial_v0[g]),
+                step=0.001,
+                debounce=True,
+                on_change=update_v0(g),
+            )
+            for g in all_gate_names
+        }
+    )
+
+    primary_gate_selector = mo.ui.dropdown(
+        options=plunger_names,
+        value=plunger_names[0],
+        label="Primary Gate",
+    )
+
     shuttle_x_controls = mo.ui.dictionary(
         {
-            _g: mo.ui.number(value=float(_i == 0), step=0.05, debounce=True)
-            for _i, _g in enumerate(all_gate_names)
+            g: mo.ui.number(
+                value=float(i == 0),
+                step=0.05,
+                debounce=True,
+            )
+            for i, g in enumerate(all_gate_names)
         }
     )
+
     shuttle_y_controls = mo.ui.dictionary(
         {
-            _g: mo.ui.number(value=float(_i == 1), step=0.05, debounce=True)
-            for _i, _g in enumerate(all_gate_names)
+            g: mo.ui.number(
+                value=float(i == 1),
+                step=0.05,
+                debounce=True,
+            )
+            for i, g in enumerate(all_gate_names)
         }
     )
+
     shuttle_x_min = mo.ui.number(
-        value=round(-2 * charging_energy, 4), step=0.005, label="x min"
+        value=round(-2 * charging_energy, 4),
+        step=0.005,
+        label="x min",
     )
+
     shuttle_x_max = mo.ui.number(
-        value=round(6 * charging_energy, 4), step=0.005, label="x max"
+        value=round(6 * charging_energy, 4),
+        step=0.005,
+        label="x max",
     )
+
     shuttle_y_min = mo.ui.number(
-        value=round(-2 * charging_energy, 4), step=0.005, label="y min"
+        value=round(-2 * charging_energy, 4),
+        step=0.005,
+        label="y min",
     )
+
     shuttle_y_max = mo.ui.number(
-        value=round(6 * charging_energy, 4), step=0.005, label="y max"
+        value=round(6 * charging_energy, 4),
+        step=0.005,
+        label="y max",
     )
+
     shuttle_csd_res = mo.ui.slider(
-        35, 105, step=10, value=55, label="2D CSD Resolution"
+        35,
+        105,
+        step=10,
+        value=55,
+        label="2D CSD Resolution",
     )
+
     shuttle_retune_span = mo.ui.slider(
-        0.005, 0.05, step=0.005, value=0.02, label="Sensor Retune Span"
+        0.005,
+        0.05,
+        step=0.005,
+        value=0.02,
+        label="Sensor Retune Span",
     )
+
     shuttle_blip_prominence = mo.ui.slider(
-        0.5, 20.0, step=0.5, value=3.0, label="Blip Prominence"
+        0.5,
+        20.0,
+        step=0.5,
+        value=3.0,
+        label="Blip Prominence",
     )
+
     shuttle_controls_panel = mo.vstack(
         [
-            mo.md(r"### Virtual Gate Basis: $\mathbf{V}=P_k+x\mathbf{X}+y\mathbf{Y}$"),
+            mo.md(
+                rf"### Virtual Gate Basis: "
+                rf"$\mathbf{{V}}=\mathbf{{V}}_{{0,{_idx}}}"
+                rf"+x\mathbf{{X}}+y\mathbf{{Y}}$"
+            ),
             mo.hstack(
-                [mo.md("**Axis**")] + [mo.md(f"**{_g}**") for _g in all_gate_names],
+                [mo.md("**Axis**")] + [mo.md(f"**{g}**") for g in all_gate_names],
+                widths="equal",
+            ),
+            # NEW: Editable V0,k row.
+            mo.hstack(
+                [mo.md(f"**V0,{_idx}**")]
+                + [shuttle_v0_controls[g] for g in all_gate_names],
                 widths="equal",
             ),
             mo.hstack(
-                [mo.md("**X**")] + [shuttle_x_controls[_g] for _g in all_gate_names],
+                [mo.md("**X**")] + [shuttle_x_controls[g] for g in all_gate_names],
                 widths="equal",
             ),
             mo.hstack(
-                [mo.md("**Y**")] + [shuttle_y_controls[_g] for _g in all_gate_names],
+                [mo.md("**Y**")] + [shuttle_y_controls[g] for g in all_gate_names],
                 widths="equal",
             ),
             mo.hstack(
@@ -1002,14 +1171,15 @@ def _(all_gate_names, charging_energy, mo, plunger_names):
                     shuttle_y_min,
                     shuttle_y_max,
                     shuttle_csd_res,
-                    shuttle_retune_span,
                     shuttle_blip_prominence,
                 ]
             ),
         ]
     )
+
     return (
         primary_gate_selector,
+        shuttle_v0_controls,
         shuttle_x_controls,
         shuttle_y_controls,
         shuttle_x_min,
@@ -1024,16 +1194,67 @@ def _(all_gate_names, charging_energy, mo, plunger_names):
 
 
 @app.cell
+def _(mo):
+    get_retune_centers, set_retune_centers = mo.state({})
+    get_retune_center_identity, set_retune_center_identity = mo.state(None)
+
+    return (
+        get_retune_centers,
+        set_retune_centers,
+        get_retune_center_identity,
+        set_retune_center_identity,
+    )
+
+
+@app.cell
+def _(
+    all_gate_names,
+    get_slide_idx,
+    get_waypoints,
+    get_retune_center_identity,
+    sensor_names,
+    set_retune_centers,
+    set_retune_center_identity,
+):
+    _waypoints = get_waypoints()
+
+    if _waypoints:
+        _idx = min(
+            get_slide_idx(),
+            len(_waypoints) - 1,
+        )
+
+        _wp = _waypoints[_idx]
+
+        _identity = (
+            _idx,
+            tuple(float(_wp.get("point", {}).get(g, 0.0)) for g in all_gate_names),
+        )
+
+        if get_retune_center_identity() != _identity:
+            centers = {
+                sensor: float(_wp.get("point", {}).get(sensor, 0.0))
+                for sensor in sensor_names
+            }
+
+            set_retune_centers(centers)
+            set_retune_center_identity(_identity)
+
+
+@app.cell
 def _(
     active_device,
     all_gate_names,
     carrier_sign,
     get_slide_idx,
     get_waypoints,
+    get_retune_centers,
+    get_shuttle_v0_draft,
     go,
     mo,
     np,
     sensor_names,
+    shuttle_v0_controls,
     shuttle_csd_res,
     shuttle_retune_span,
     shuttle_x_controls,
@@ -1054,25 +1275,52 @@ def _(
     x_vec = np.array([shuttle_x_controls.value[_g] for _g in all_gate_names], float)
     y_vec = np.array([shuttle_y_controls.value[_g] for _g in all_gate_names], float)
     if view_mode.value == "shuttle" and get_waypoints():
-        wp = get_waypoints()[slide_idx]
+        _draft = get_shuttle_v0_draft()
+
         v_curr = np.array(
-            [float(wp.get("point", {}).get(_g, 0)) for _g in all_gate_names]
+            [
+                float(
+                    _draft.get(
+                        g,
+                        shuttle_v0_controls.value[g],
+                    )
+                )
+                for g in all_gate_names
+            ],
+            dtype=float,
         )
+        # The selected measurement origin comes directly from V0,k.
+        # Do not automatically overwrite sensor voltages.
         retuned_v_curr = v_curr.copy()
-        for _s_pos, _name in enumerate(sensor_names):
-            si = all_gate_names.index(_name)
-            _vs = np.linspace(
-                v_curr[si] - shuttle_retune_span.value,
-                v_curr[si] + shuttle_retune_span.value,
+
+        for sensor_index, _sensor_name in enumerate(sensor_names):
+            gate_index = all_gate_names.index(_sensor_name)
+            center = float(
+                get_retune_centers().get(
+                    _sensor_name,
+                    v_curr[gate_index],
+                )
+            )
+
+            voltages = np.linspace(
+                center - float(shuttle_retune_span.value),
+                center + float(shuttle_retune_span.value),
                 101,
             )
-            _sweep = np.tile(v_curr, (len(_vs), 1))
-            _sweep[:, si] = _vs
-            out, _ = active_device.charge_sensor_open(carrier_sign * _sweep)
-            _sig = out[:, _s_pos] if out.ndim == 2 else out
-            _best = float(_vs[int(np.argmax(np.abs(np.gradient(_sig, _vs))))])
-            retuned_v_curr[si] = _best
-            retune_curves[_name] = (_vs, _sig, _best)
+
+            sweep = np.tile(v_curr, (len(voltages), 1))
+            sweep[:, gate_index] = voltages
+            output, _ = active_device.charge_sensor_open(carrier_sign * sweep)
+            signal = output[:, sensor_index] if output.ndim == 2 else output
+            derivative = np.gradient(signal, voltages)
+            best_index = int(np.argmax(np.abs(derivative)))
+            auto_voltage = float(voltages[best_index])
+            retune_curves[_sensor_name] = {
+                "voltages": voltages,
+                "signal": signal,
+                "auto_voltage": auto_voltage,
+                "selected_voltage": center,
+            }
         res = int(shuttle_csd_res.value)
         vx = np.linspace(shuttle_x_min.value, shuttle_x_max.value, res)
         vy = np.linspace(shuttle_y_min.value, shuttle_y_max.value, res)
@@ -1152,6 +1400,147 @@ def _(
 
 @app.cell
 def _(
+    mo,
+    sensor_names,
+    sensor_retuner_widgets,
+    shuttle_retune_span,
+):
+    sensor_retuning_panel = mo.vstack(
+        [
+            mo.md(
+                "Drag each red line to select the sensor voltage, or click Auto Tune."
+            ),
+            shuttle_retune_span,
+            *[sensor_retuner_widgets[name] for name in sensor_names],
+        ]
+    )
+
+    return (sensor_retuning_panel,)
+
+
+@app.cell
+def _(
+    SensorRetuner,
+    mo,
+    sensor_names,
+    get_shuttle_v0_draft,
+    set_shuttle_v0_draft,
+    get_slide_idx,
+):
+    sensor_retuner_widgets = {}
+
+    def make_apply_observer(sensor_name, widget):
+
+        def on_apply(change):
+
+            revision = int(change["new"])
+
+            if revision <= 0:
+                return
+
+            expected_context = str(get_slide_idx())
+
+            context = str(widget.selection_context)
+
+            if context != expected_context:
+                print(
+                    f"Ignoring stale {sensor_name} Apply event: "
+                    f"context={context}, expected={expected_context}"
+                )
+                return
+
+            selected = round(
+                float(widget.selected_voltage),
+                6,
+            )
+
+            draft = dict(get_shuttle_v0_draft())
+
+            previous = draft.get(sensor_name)
+
+            if previous is not None and abs(float(previous) - selected) <= 1e-9:
+                return
+
+            draft[sensor_name] = selected
+
+            # Update Marimo's reactive state immediately.
+            set_shuttle_v0_draft(draft)
+
+        return on_apply
+
+    for sensor_name in sensor_names:
+        _widget = SensorRetuner(
+            sensor_name=sensor_name,
+            voltages=[],
+            signal=[],
+            selected_voltage=0.0,
+            auto_voltage=0.0,
+            selection_revision=0,
+            apply_revision=0,
+            selection_context="",
+        )
+
+        # Observe changes to the underlying Traitlets model.
+        _widget.observe(
+            make_apply_observer(sensor_name, _widget),
+            names="apply_revision",
+        )
+
+        # Keep the Marimo wrapper separate.
+        sensor_retuner_widgets[sensor_name] = mo.ui.anywidget(_widget)
+
+    return (sensor_retuner_widgets,)
+
+
+@app.cell
+def _(
+    retune_curves,
+    sensor_retuner_widgets,
+):
+    for _sensor_name, _widget in sensor_retuner_widgets.items():
+        if _sensor_name not in retune_curves:
+            continue
+
+        curve = retune_curves[_sensor_name]
+
+        new_voltages = [float(v) for v in curve["voltages"]]
+
+        new_signal = [float(v) for v in curve["signal"]]
+
+        new_auto = float(curve["auto_voltage"])
+
+        if _widget.widget.voltages != new_voltages:
+            _widget.widget.voltages = new_voltages
+
+        if _widget.widget.signal != new_signal:
+            _widget.widget.signal = new_signal
+
+        if abs(_widget.widget.auto_voltage - new_auto) > 1e-9:
+            _widget.widget.auto_voltage = new_auto
+
+
+@app.cell
+def _(
+    get_slide_idx,
+    get_shuttle_v0_draft,
+    sensor_retuner_widgets,
+):
+    _draft = get_shuttle_v0_draft()
+
+    _context = str(get_slide_idx())
+
+    for _sensor_name, _widget in sensor_retuner_widgets.items():
+        if _sensor_name not in _draft:
+            continue
+
+        if _widget.widget.selection_context != _context:
+            _widget.widget.selected_voltage = float(_draft[_sensor_name])
+
+            _widget.widget.selection_context = _context
+
+
+@app.cell
+def _(
     all_gate_names,
     csd_charts,
     get_last_click,
@@ -1162,6 +1551,7 @@ def _(
     set_last_click,
     set_waypoints,
     slide_idx,
+    sensor_names,
     shuttle_x_min,
     shuttle_x_max,
     shuttle_y_min,
@@ -1176,15 +1566,15 @@ def _(
             "primary_gate": gate,
             "static_cache": {
                 "v0": {
-                    _g: round(float(v0_vec[_i]), 5)
+                    _g: round(float(v0_vec[_i]), 6)
                     for _i, _g in enumerate(all_gate_names)
                 },
                 "x": {
-                    _g: round(float(x_vec[_i]), 5)
+                    _g: round(float(x_vec[_i]), 6)
                     for _i, _g in enumerate(all_gate_names)
                 },
                 "y": {
-                    _g: round(float(y_vec[_i]), 5)
+                    _g: round(float(y_vec[_i]), 6)
                     for _i, _g in enumerate(all_gate_names)
                 },
                 "x_min": shuttle_x_min.value,
@@ -1193,7 +1583,7 @@ def _(
                 "y_max": shuttle_y_max.value,
             },
             "point": {
-                _g: round(float(pt_vec[_i]), 5) for _i, _g in enumerate(all_gate_names)
+                _g: round(float(pt_vec[_i]), 6) for _i, _g in enumerate(all_gate_names)
             },
         }
 
@@ -1218,19 +1608,21 @@ def _(
                     if get_last_click() != (slide_idx, cx, cy):
                         _wps = list(get_waypoints())
                         _idx = min(slide_idx, len(_wps) - 1)
-                        _wps[_idx] = build_measurement_point(
-                            retuned_v_curr,
-                            retuned_v_curr,
-                            _wps[_idx].get("primary_gate", primary_gate_selector.value),
-                            _wps[_idx].get("name", f"Waypoint {_idx}"),
-                        )
                         _name = (
                             _wps[_idx + 1].get("name", f"Waypoint {_idx + 1}")
                             if _idx + 1 < len(_wps)
                             else f"Waypoint {_idx + 1}"
                         )
+                        next_point = retuned_v_curr + cx * x_vec + cy * y_vec
+
+                        # Preserve tuned sensor settings.
+                        for _sensor in sensor_names:
+                            sensor_idx = all_gate_names.index(_sensor)
+
+                            next_point[sensor_idx] = retuned_v_curr[sensor_idx]
+
                         next_wp = build_measurement_point(
-                            retuned_v_curr + cx * x_vec + cy * y_vec,
+                            next_point,
                             retuned_v_curr,
                             primary_gate_selector.value,
                             _name,
@@ -1246,17 +1638,64 @@ def _(
 
 
 @app.cell
+def _(all_gate_names, sensor_names):
+    def propagate_sensor_voltages(
+        waypoint,
+        source_voltages,
+    ):
+        """
+        Copy confirmed sensor voltages into a waypoint.
+
+        Preserves the waypoint's plunger voltages and
+        other metadata.
+        """
+        updated = {
+            **waypoint,
+            "point": dict(waypoint.get("point", {})),
+            "static_cache": dict(waypoint.get("static_cache", {})),
+        }
+
+        updated["static_cache"]["v0"] = dict(updated["static_cache"].get("v0", {}))
+
+        for sensor in sensor_names:
+            voltage = round(
+                float(source_voltages[sensor]),
+                6,
+            )
+
+            updated["point"][sensor] = voltage
+
+            updated["static_cache"]["v0"][sensor] = voltage
+
+        return updated
+
+    return (propagate_sensor_voltages,)
+
+
+@app.cell
 def _(
     all_gate_names,
     build_measurement_point,
     get_slide_idx,
     get_waypoints,
     mo,
+    copy,
     primary_gate_selector,
+    propagate_sensor_voltages,
     retuned_v_curr,
     set_last_click,
     set_slide_idx,
     set_waypoints,
+    sensor_names,
+    shuttle_v0_controls,
+    set_shuttle_v0_draft,
+    set_shuttle_v0_identity,
+    get_shuttle_v0_draft,
+    set_retune_center_identity,
+    shuttle_x_min,
+    shuttle_x_max,
+    shuttle_y_min,
+    shuttle_y_max,
     x_vec,
     y_vec,
 ):
@@ -1265,12 +1704,91 @@ def _(
 
     def prev(_):
         set_slide_idx(max(0, get_slide_idx() - 1))
+
+        set_shuttle_v0_identity(None)
+        set_retune_center_identity(None)
+
         set_last_click(None)
 
     def next_(_):
-        if get_slide_idx() + 1 < len(get_waypoints()):
-            set_slide_idx(get_slide_idx() + 1)
-            set_last_click(None)
+        waypoints = get_waypoints()
+
+        if not waypoints:
+            return
+
+        idx = min(
+            get_slide_idx(),
+            len(waypoints) - 1,
+        )
+
+        updated = copy.deepcopy(waypoints)
+
+        # Read the authoritative working voltage state.
+        draft = get_shuttle_v0_draft()
+
+        confirmed_v0 = {
+            gate: round(
+                float(
+                    draft.get(
+                        gate,
+                        shuttle_v0_controls.value[gate],
+                    )
+                ),
+                6,
+            )
+            for gate in all_gate_names
+        }
+
+        # Save the current waypoint.
+        current = updated[idx]
+
+        current["point"] = dict(confirmed_v0)
+
+        static_cache = current.setdefault(
+            "static_cache",
+            {},
+        )
+
+        static_cache["v0"] = dict(confirmed_v0)
+
+        static_cache["x"] = {
+            gate: round(float(x_vec[i]), 6) for i, gate in enumerate(all_gate_names)
+        }
+
+        static_cache["y"] = {
+            gate: round(float(y_vec[i]), 6) for i, gate in enumerate(all_gate_names)
+        }
+
+        static_cache.update(
+            {
+                "x_min": float(shuttle_x_min.value),
+                "x_max": float(shuttle_x_max.value),
+                "y_min": float(shuttle_y_min.value),
+                "y_max": float(shuttle_y_max.value),
+            }
+        )
+
+        # Carry the confirmed sensor settings forward.
+        if idx + 1 < len(updated):
+            updated[idx + 1] = propagate_sensor_voltages(
+                updated[idx + 1],
+                confirmed_v0,
+            )
+
+        # Commit all changes together.
+        set_waypoints(updated)
+
+        # Advance to the next slide.
+        if idx + 1 < len(updated):
+            set_slide_idx(idx + 1)
+
+        # Clear the working state so the new slide loads
+        # its newly propagated voltages.
+        set_shuttle_v0_draft({})
+        set_shuttle_v0_identity(None)
+        set_retune_center_identity(None)
+
+        set_last_click(None)
 
     def reset(_):
         if get_waypoints():
@@ -1283,19 +1801,20 @@ def _(
             return
         _wps = list(get_waypoints())
         _idx = min(get_slide_idx(), len(_wps) - 1)
-        _wps[_idx] = build_measurement_point(
-            retuned_v_curr,
-            retuned_v_curr,
-            _wps[_idx].get("primary_gate", primary_gate_selector.value),
-            _wps[_idx].get("name", f"Waypoint {_idx}"),
-        )
         name = (
             _wps[_idx + 1].get("name", f"Waypoint {_idx + 1}")
             if _idx + 1 < len(_wps)
             else f"Waypoint {_idx + 1}"
         )
+        next_point = retuned_v_curr + manual_x.value * x_vec + manual_y.value * y_vec
+
+        for sensor in sensor_names:
+            sensor_idx = all_gate_names.index(sensor)
+
+            next_point[sensor_idx] = retuned_v_curr[sensor_idx]
+
         entry = build_measurement_point(
-            retuned_v_curr + manual_x.value * x_vec + manual_y.value * y_vec,
+            next_point,
             retuned_v_curr,
             primary_gate_selector.value,
             name,
@@ -1362,15 +1881,15 @@ def _(
             if p_next
             else None
         )
+        _columns = 2
         _fig = make_subplots(
             rows=len(sensor_names),
-            cols=3,
+            cols=_columns,
             subplot_titles=[
                 _title
                 for _s in sensor_names
                 for _title in (
                     f"{_s} Selected Ray",
-                    f"{_s} Retuning",
                     f"{_s} Ray Blips",
                 )
             ],
@@ -1416,7 +1935,7 @@ def _(
                     row=_row,
                     col=1,
                 )
-            anchor_idx = (_row - 1) * 3 + 1
+            anchor_idx = (_row - 1) * _columns + 1
             _fig.update_xaxes(
                 range=[shuttle_x_min.value, shuttle_x_max.value],
                 constrain="domain",
@@ -1430,13 +1949,6 @@ def _(
                 row=_row,
                 col=1,
             )
-            _vs, _sig, _best = retune_curves[_name]
-            _fig.add_trace(
-                go.Scatter(x=_vs, y=_sig, mode="lines", showlegend=False),
-                row=_row,
-                col=2,
-            )
-            _fig.add_vline(x=_best, line_dash="dash", line_color="red", row=_row, col=2)
             if v_next is not None:
                 t = np.linspace(0, 1, 150)
                 _sweep = (
@@ -1450,7 +1962,7 @@ def _(
                 _fig.add_trace(
                     go.Scatter(x=t, y=_grad, mode="lines", showlegend=False),
                     row=_row,
-                    col=3,
+                    col=_columns,
                 )
                 if len(_peaks):
                     _fig.add_trace(
@@ -1462,11 +1974,11 @@ def _(
                             showlegend=False,
                         ),
                         row=_row,
-                        col=3,
+                        col=_columns,
                     )
         _fig.update_layout(
             height=360 * len(sensor_names),
-            title="Live trajectory, sensor retuning, and ray blips",
+            title="Live trajectory and ray blips",
         )
         shuttle_trajectory_panel = mo.ui.plotly(_fig)
     return (shuttle_trajectory_panel,)
@@ -1502,7 +2014,7 @@ def _(active_device_schema, get_slide_idx, get_waypoints, json, mo, sortable_way
             "Waypoint": _w.get("name", f"Waypoint {_i}"),
             "Primary Gate": _w.get("primary_gate", ""),
             "_active": _i == get_slide_idx(),
-            **{_g: round(float(_v), 5) for _g, _v in _w.get("point", {}).items()},
+            **{_g: round(float(_v), 6) for _g, _v in _w.get("point", {}).items()},
         }
         for _i, _w in enumerate(_wps)
     ]
@@ -1534,14 +2046,14 @@ def _(
     if rev > get_widget_revision() and event:
         _wps = list(get_waypoints())
         _idx = get_slide_idx()
-        changed = False
+        _changed = False
         kind = event.get("type")
         if kind == "reorder":
             order = event.get("order", [])
             if len(order) == len(_wps) and sorted(order) == list(range(len(_wps))):
                 _idx = order.index(_idx)
                 _wps = [_wps[i] for i in order]
-                changed = True
+                _changed = True
         elif kind == "delete":
             i = event.get("index", -1)
             if type(i) is int and 0 <= i < len(_wps) and len(_wps) > 1:
@@ -1550,15 +2062,15 @@ def _(
                     _idx -= 1
                 elif i == _idx:
                     _idx = min(_idx, len(_wps) - 1)
-                changed = True
+                _changed = True
         elif kind == "rename":
             i = event.get("index", -1)
             _name = str(event.get("name", "")).strip()
             if type(i) is int and 0 <= i < len(_wps) and _name:
                 _wps[i] = {**_wps[i], "name": _name}
-                changed = True
+                _changed = True
         set_widget_revision(rev)
-        if changed:
+        if _changed:
             set_waypoints(_wps)
             set_slide_idx(_idx)
             set_last_click(None)
@@ -1568,7 +2080,6 @@ def _(
 def _(
     all_gate_names,
     apply_json_btn,
-    get_waypoints,
     json,
     json_editor,
     plunger_names,
@@ -1630,12 +2141,27 @@ def _(
     shuttle_navigation_panel,
     shuttle_trajectory_panel,
     shuttle_json_panel,
+    sensor_retuning_panel,
 ):
+    step1 = mo.accordion(
+        {
+            "Step 1: Retune Charge Sensors": (
+                sensor_retuning_panel
+                if sensor_retuning_panel is not None
+                else mo.md("Loading sensor measurements...")
+            )
+        }
+    )
+
     shuttle_panel = mo.vstack(
         [
             shuttle_controls_panel,
-            mo.md("### Step 1: Select a point on the 2D CSD"),
-            mo.hstack(list(csd_charts), widths="equal")
+            step1,
+            mo.md("### Step 2: Select the next waypoint on the 2D CSD"),
+            mo.hstack(
+                list(csd_charts),
+                widths="equal",
+            )
             if csd_charts is not None
             else mo.md("Loading CSD..."),
             shuttle_navigation_panel,
@@ -1645,6 +2171,7 @@ def _(
             shuttle_json_panel,
         ]
     )
+
     return (shuttle_panel,)
 
 
