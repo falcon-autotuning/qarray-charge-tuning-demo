@@ -1,0 +1,202 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8";
+import "../validatedShuttleSequence.fal";
+
+// Test override: resolve meter ports without requiring a live instrument-hub.
+routine FindMeterGate(string name) -> (direction::Gate gate, Err err) {
+    gate = nil;
+    err = nil;
+    if (name == "UNKNOWN" || name == "MISSING") {
+        err = Err.New("No meter port found for readout '" + name + "'");
+    } else {
+        connection::Connection conn = connection::Connection.NewOhmic(name);
+        instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+            name,
+            conn,
+            symbolUnit::SymbolUnit.Volt(),
+            "mock meter",
+            "",
+            instrumentPort::Instrument.NewDcVoltageSource()
+        );
+        gate = direction::Gate.New(port);
+    }
+}
+
+routine FlatTrace() -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+    array::Array<float> values = array::Array.New();
+    for i in 0:12 {
+        values.PushBack(0.0);
+    }
+    trace = labelledMeasuredArray::LabelledMeasuredArray.New(
+        farray::FArrayTestHelpers.NewFromFloats(values)
+    );
+}
+
+routine SinglePeakTrace() -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+    array::Array<float> values = array::Array.New();
+    for i in 0:6 {
+        values.PushBack(0.0);
+    }
+    values.PushBack(20.0);
+    for i in 0:6 {
+        values.PushBack(0.0);
+    }
+    trace = labelledMeasuredArray::LabelledMeasuredArray.New(
+        farray::FArrayTestHelpers.NewFromFloats(values)
+    );
+}
+
+routine DoublePeakTrace() -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+    array::Array<float> values = array::Array.New();
+    for i in 0:4 {
+        values.PushBack(0.0);
+    }
+    values.PushBack(20.0);
+    for i in 0:6 {
+        values.PushBack(0.0);
+    }
+    values.PushBack(20.0);
+    for i in 0:4 {
+        values.PushBack(0.0);
+    }
+    trace = labelledMeasuredArray::LabelledMeasuredArray.New(
+        farray::FArrayTestHelpers.NewFromFloats(values)
+    );
+}
+
+routine LabelledTraceWithName(
+    string name,
+    labelledMeasuredArray::LabelledMeasuredArray baseTrace
+) -> (labelledMeasuredArray::LabelledMeasuredArray labelled) {
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arr = array::Array.New();
+    arr.PushBack(baseTrace);
+    measurementResponse::MeasurementResponse tmp =
+        measurementResponse::MeasurementResponse.New(arr);
+    string respJson = tmp.ToJSON();
+    string defaultName = baseTrace.Connection().Name();
+    string patched = strings::Replace(
+        respJson,
+        "\"value1\": \"" + defaultName + "\"",
+        "\"value1\": \"" + name + "\""
+    );
+    patched = strings::Replace(
+        patched,
+        "\"value1\":\"" + defaultName + "\"",
+        "\"value1\":\"" + name + "\""
+    );
+    measurementResponse::MeasurementResponse resp =
+        measurementResponse::MeasurementResponse.FromJSON(patched);
+    labelled = resp.Arrays().GetIndex(0);
+}
+
+routine BuildResponse(
+    labelledMeasuredArray::LabelledMeasuredArray t0,
+    labelledMeasuredArray::LabelledMeasuredArray t1
+) -> (measurementResponse::MeasurementResponse resp) {
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
+    arrays.PushBack(t0);
+    arrays.PushBack(t1);
+    resp = measurementResponse::MeasurementResponse.New(arrays);
+}
+
+autotuner FindBlipsTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_empty_response(TestRunner runner, TestContext t) {
+        array::Array<labelledMeasuredArray::LabelledMeasuredArray> empty = array::Array.New();
+        measurementResponse::MeasurementResponse resp =
+            measurementResponse::MeasurementResponse.New(empty);
+
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+        t.ExpectIntEq(0, transitions.Size(), "Empty MeasurementResponse yields 0 transitions");
+
+        bool ok; Err err;
+        ok, err = ConfirmNoTransitions(transitions);
+        t.ExpectTrue(ok, "Empty FindBlips result satisfies ConfirmNoTransitions");
+        -> __end(runner, t);
+    }
+
+    state test_unmapped_meter_is_skipped(TestRunner runner, TestContext t) {
+        labelledMeasuredArray::LabelledMeasuredArray bad =
+            LabelledTraceWithName("UNKNOWN", SinglePeakTrace());
+        array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
+        arrays.PushBack(bad);
+        measurementResponse::MeasurementResponse resp =
+            measurementResponse::MeasurementResponse.New(arrays);
+
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+        t.ExpectIntEq(0, transitions.Size(), "Unmapped readout port is skipped cleanly");
+        -> __end(runner, t);
+    }
+
+    state test_two_flat_sensors_confirm_no_transitions(TestRunner runner, TestContext t) {
+        labelledMeasuredArray::LabelledMeasuredArray o1 =
+            LabelledTraceWithName("O1", FlatTrace());
+        labelledMeasuredArray::LabelledMeasuredArray o2 =
+            LabelledTraceWithName("O2", FlatTrace());
+        measurementResponse::MeasurementResponse resp = BuildResponse(o1, o2);
+
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+        t.ExpectIntEq(2, transitions.Size(), "FindBlips returns 2 entries for 2 sensors");
+        t.ExpectStrEq("O1", transitions.GetIndex(0).Sensor().Name(), "First entry labelled O1");
+        t.ExpectStrEq("O2", transitions.GetIndex(1).Sensor().Name(), "Second entry labelled O2");
+
+        bool uniqueOk; Err uniqueErr;
+        uniqueOk, uniqueErr = ValidateUniqueTransitions(transitions);
+        t.ExpectTrue(uniqueOk, "Sensor entries are unique");
+
+        bool noneOk; Err noneErr;
+        noneOk, noneErr = ConfirmNoTransitions(transitions);
+        t.ExpectTrue(noneOk, "Flat O1 and O2 traces confirm no transitions");
+        -> __end(runner, t);
+    }
+
+    state test_one_peak_each_confirms_transition_pair(TestRunner runner, TestContext t) {
+        labelledMeasuredArray::LabelledMeasuredArray o1 =
+            LabelledTraceWithName("O1", SinglePeakTrace());
+        labelledMeasuredArray::LabelledMeasuredArray o2 =
+            LabelledTraceWithName("O2", SinglePeakTrace());
+        measurementResponse::MeasurementResponse resp = BuildResponse(o1, o2);
+
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+        t.ExpectIntEq(2, transitions.Size(), "FindBlips returns 2 entries");
+        t.ExpectIntEq(1, transitions.GetIndex(0).TransitionsDetected(), "O1 detects 1 blip");
+        t.ExpectIntEq(1, transitions.GetIndex(1).TransitionsDetected(), "O2 detects 1 blip");
+
+        direction::Gate g1; Err e1;
+        g1, e1 = FindMeterGate("O1");
+        direction::Gate g2; Err e2;
+        g2, e2 = FindMeterGate("O2");
+
+        bool pairOk; Err pairErr;
+        pairOk, pairErr = ConfirmTransitionPair(transitions, g1, g2);
+        t.ExpectTrue(pairOk, "1 blip on O1 and 1 blip on O2 confirms transition pair");
+        -> __end(runner, t);
+    }
+
+    state test_mixed_counts_fail_pair_confirmation(TestRunner runner, TestContext t) {
+        labelledMeasuredArray::LabelledMeasuredArray o1 =
+            LabelledTraceWithName("O1", DoublePeakTrace());
+        labelledMeasuredArray::LabelledMeasuredArray o2 =
+            LabelledTraceWithName("O2", FlatTrace());
+        measurementResponse::MeasurementResponse resp = BuildResponse(o1, o2);
+
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+        t.ExpectIntEq(2, transitions.Size(), "FindBlips returns 2 entries");
+        t.ExpectIntEq(2, transitions.GetIndex(0).TransitionsDetected(), "O1 detects 2 blips");
+        t.ExpectIntEq(0, transitions.GetIndex(1).TransitionsDetected(), "O2 detects 0 blips");
+
+        direction::Gate g1; Err e1;
+        g1, e1 = FindMeterGate("O1");
+        direction::Gate g2; Err e2;
+        g2, e2 = FindMeterGate("O2");
+
+        bool pairOk; Err pairErr;
+        pairOk, pairErr = ConfirmTransitionPair(transitions, g1, g2);
+        t.ExpectFalse(pairOk, "2/0 counts fail ConfirmTransitionPair");
+        -> __end(runner, t);
+    }
+}

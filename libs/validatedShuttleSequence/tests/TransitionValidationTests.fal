@@ -1,0 +1,217 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "../validatedShuttleSequence.fal";
+
+routine MakeSensorGate(string name) -> (direction::Gate gate) {
+    connection::Connection conn = connection::Connection.NewOhmic(name);
+    instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+        name,
+        conn,
+        symbolUnit::SymbolUnit.Volt(),
+        "test sensor readout",
+        "",
+        instrumentPort::Instrument.NewDcVoltageSource()
+    );
+    gate = direction::Gate.New(port);
+}
+
+autotuner MeasuredSensorTransitionsTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_new_and_accessors(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        MeasuredSensorTransitions m = MeasuredSensorTransitions.New(o1, 2);
+        t.ExpectStrEq("O1", m.Sensor().Name(), "Sensor name preserved");
+        t.ExpectIntEq(2, m.TransitionsDetected(), "Transitions count preserved");
+        -> __end(runner, t);
+    }
+
+    state test_json_roundtrip(TestRunner runner, TestContext t) {
+        direction::Gate o2 = MakeSensorGate("O2");
+        MeasuredSensorTransitions orig = MeasuredSensorTransitions.New(o2, 1);
+        string raw = orig.ToJSON();
+        MeasuredSensorTransitions decoded = MeasuredSensorTransitions.NewFromJSON(raw);
+        t.ExpectStrEq("O2", decoded.Sensor().Name(), "JSON roundtrip preserves sensor name");
+        t.ExpectIntEq(1, decoded.TransitionsDetected(), "JSON roundtrip preserves transition count");
+        -> __end(runner, t);
+    }
+}
+
+autotuner ConfirmNoTransitionsTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_empty_passes(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        bool ok; Err err;
+        ok, err = ConfirmNoTransitions(list);
+        t.ExpectTrue(ok, "Empty transition list passes ConfirmNoTransitions");
+        t.ExpectTrue(err == nil, "Empty transition list has nil error");
+        -> __end(runner, t);
+    }
+
+    state test_all_zero_passes(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 0));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O2"), 0));
+        bool ok; Err err;
+        ok, err = ConfirmNoTransitions(list);
+        t.ExpectTrue(ok, "All-zero transitions pass ConfirmNoTransitions");
+        t.ExpectTrue(err == nil, "All-zero transitions have nil error");
+        -> __end(runner, t);
+    }
+
+    state test_single_nonzero_fails(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O2"), 0));
+        bool ok; Err err;
+        ok, err = ConfirmNoTransitions(list);
+        t.ExpectFalse(ok, "Single non-zero transition fails ConfirmNoTransitions");
+        t.ExpectStrEq(
+            "expected no charge-sensor transitions but detected: O1=1",
+            err.Message(),
+            "Error message identifies unexpected sensor transition"
+        );
+        -> __end(runner, t);
+    }
+
+    state test_multiple_nonzero_fails(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O2"), 2));
+        bool ok; Err err;
+        ok, err = ConfirmNoTransitions(list);
+        t.ExpectFalse(ok, "Multiple non-zero transitions fail ConfirmNoTransitions");
+        t.ExpectStrEq(
+            "expected no charge-sensor transitions but detected: O1=1, O2=2",
+            err.Message(),
+            "Error message lists all unexpected sensor transitions"
+        );
+        -> __end(runner, t);
+    }
+}
+
+autotuner ConfirmTransitionPairTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_exact_pair_passes(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(o1, 1));
+        list.PushBack(MeasuredSensorTransitions.New(o2, 1));
+        bool ok; Err err;
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+        t.ExpectTrue(ok, "Exact 1/1 pair passes ConfirmTransitionPair");
+        t.ExpectTrue(err == nil, "Exact 1/1 pair has nil error");
+        -> __end(runner, t);
+    }
+
+    state test_pair_with_extra_zero_sensor_passes(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        direction::Gate o3 = MakeSensorGate("O3");
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(o1, 1));
+        list.PushBack(MeasuredSensorTransitions.New(o2, 1));
+        list.PushBack(MeasuredSensorTransitions.New(o3, 0));
+        bool ok; Err err;
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+        t.ExpectTrue(ok, "1/1 pair with extra quiet sensor passes");
+        t.ExpectTrue(err == nil, "Extra quiet sensor produces nil error");
+        -> __end(runner, t);
+    }
+
+    state test_one_zero_fails(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(o1, 1));
+        list.PushBack(MeasuredSensorTransitions.New(o2, 0));
+        bool ok; Err err;
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+        t.ExpectFalse(ok, "1/0 fails ConfirmTransitionPair");
+        t.ExpectStrEq(
+            "expected transitions [O1=1, O2=1] but observed [O1=1, O2=0]",
+            err.Message(),
+            "Error message reports expected vs observed counts"
+        );
+        -> __end(runner, t);
+    }
+
+    state test_double_transition_fails(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(o1, 2));
+        list.PushBack(MeasuredSensorTransitions.New(o2, 1));
+        bool ok; Err err;
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+        t.ExpectFalse(ok, "2/1 fails ConfirmTransitionPair");
+        t.ExpectStrEq(
+            "expected transitions [O1=1, O2=1] but observed [O1=2, O2=1]",
+            err.Message(),
+            "Error message reports double transition count"
+        );
+        -> __end(runner, t);
+    }
+
+    state test_missing_sensor_fails(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(o1, 1));
+        bool ok; Err err;
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+        t.ExpectFalse(ok, "Missing second sensor fails ConfirmTransitionPair");
+        t.ExpectStrEq(
+            "expected transitions [O1=1, O2=1] but observed [O1=1, O2=0]",
+            err.Message(),
+            "Missing sensor reported as 0"
+        );
+        -> __end(runner, t);
+    }
+}
+
+autotuner ValidateUniqueTransitionsTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_empty_is_unique(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        bool ok; Err err;
+        ok, err = ValidateUniqueTransitions(list);
+        t.ExpectTrue(ok, "Empty list is unique");
+        t.ExpectTrue(err == nil, "Empty list has nil error");
+        -> __end(runner, t);
+    }
+
+    state test_distinct_sensors_unique(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O2"), 0));
+        bool ok; Err err;
+        ok, err = ValidateUniqueTransitions(list);
+        t.ExpectTrue(ok, "Distinct sensors pass uniqueness check");
+        t.ExpectTrue(err == nil, "Distinct sensors have nil error");
+        -> __end(runner, t);
+    }
+
+    state test_duplicate_sensor_fails(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O2"), 0));
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 2));
+        bool ok; Err err;
+        ok, err = ValidateUniqueTransitions(list);
+        t.ExpectFalse(ok, "Duplicate sensor fails uniqueness check");
+        t.ExpectStrEq(
+            "duplicate transition entry detected for charge sensor O1",
+            err.Message(),
+            "Error message identifies duplicate sensor"
+        );
+        -> __end(runner, t);
+    }
+}
