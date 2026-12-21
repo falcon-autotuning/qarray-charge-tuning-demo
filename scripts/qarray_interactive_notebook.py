@@ -47,47 +47,168 @@ def _(mo):
 
 
 @app.cell
+def _():
+
+    def device_config_to_gui_values(cfg):
+
+        p = cfg.get("physical_parameters", {})
+        std = p.get("stds", {})
+
+        return {
+            "n_dots": int(cfg["n_dots"]),
+            "seed": p.get("seed", 42),
+            "ec_mean": float(p.get("charging_energy", 0.013)),
+            "ec_std": float(std.get("charging_energy_std", 0.0)),
+            "dd_mean": float(p.get("dot_dot_cap", 12.5)),
+            "dd_std": float(std.get("dot_dot_cap_std", 0.0)),
+            "ds_mean": float(p.get("dot_sensor_cap", 6.25)),
+            "ds_std": float(std.get("dot_sensor_cap_std", 0.0)),
+            "noise_mean": float(p.get("noise_amplitude", 0.05)),
+            "noise_std": float(std.get("noise_amplitude_std", 0.0)),
+        }
+
+    return (device_config_to_gui_values,)
+
+
+@app.cell
 def _(mo):
+
+    get_imported_device, set_imported_device = mo.state(None)
+
+    get_imported_signature, set_imported_signature = mo.state(None)
+
+    get_device_gui_values, set_device_gui_values = mo.state(None)
+
+    return (
+        get_imported_device,
+        set_imported_device,
+        get_imported_signature,
+        set_imported_signature,
+        get_device_gui_values,
+        set_device_gui_values,
+    )
+
+
+@app.cell
+def _(mo):
+
+    get_regen_revision, set_regen_revision = mo.state(0)
+
+    return (
+        get_regen_revision,
+        set_regen_revision,
+    )
+
+
+@app.cell
+def _(
+    mo,
+    get_device_gui_values,
+    get_imported_signature,
+    set_imported_device,
+    get_regen_revision,
+    set_regen_revision,
+):
+
+    _values = get_device_gui_values() or {}
+
+    # Reconstruct the controls when a different file is imported.
+    _import_revision = get_imported_signature()
+
+    n_dots_value = int(_values.get("n_dots", 2))
+
     device_selector = mo.ui.radio(
-        options={"2-Dot": 2, "3-Dot": 3, "5-Dot": 5, "6-Dot": 6},
-        value="2-Dot",
+        options={
+            "2-Dot": 2,
+            "3-Dot": 3,
+            "5-Dot": 5,
+            "6-Dot": 6,
+        },
+        value=f"{n_dots_value}-Dot",
         label="Device",
     )
+
     config_controls = mo.ui.dictionary(
         {
-            "seed": mo.ui.number(value=42, step=1, label="Random Seed", debounce=True),
+            "seed": mo.ui.number(
+                value=_values.get("seed", 42),
+                step=1,
+                label="Random Seed",
+                debounce=True,
+            ),
             "ec_mean": mo.ui.number(
-                value=0.013, step=0.001, label="E_c Mean (V)", debounce=True
+                value=_values.get("ec_mean", 0.013),
+                step=0.001,
+                label="E_c Mean (V)",
+                debounce=True,
             ),
             "ec_std": mo.ui.number(
-                value=0.0, step=0.0005, label="E_c Std (V)", debounce=True
+                value=_values.get("ec_std", 0.0),
+                step=0.0005,
+                label="E_c Std (V)",
+                debounce=True,
             ),
             "dd_mean": mo.ui.number(
-                value=12.5, step=0.5, label="C_interdot Mean", debounce=True
+                value=_values.get("dd_mean", 12.5),
+                step=0.5,
+                label="C_interdot Mean",
+                debounce=True,
             ),
             "dd_std": mo.ui.number(
-                value=0.0, step=0.5, label="C_interdot Std", debounce=True
+                value=_values.get("dd_std", 0.0),
+                step=0.5,
+                label="C_interdot Std",
+                debounce=True,
             ),
             "ds_mean": mo.ui.number(
-                value=6.25, step=0.25, label="C_dot_sensor Mean", debounce=True
+                value=_values.get("ds_mean", 6.25),
+                step=0.25,
+                label="C_dot_sensor Mean",
+                debounce=True,
             ),
             "ds_std": mo.ui.number(
-                value=0.0, step=0.25, label="C_dot_sensor Std", debounce=True
+                value=_values.get("ds_std", 0.0),
+                step=0.25,
+                label="C_dot_sensor Std",
+                debounce=True,
             ),
             "noise_mean": mo.ui.number(
-                value=0.05, step=0.01, label="Noise Amp Mean", debounce=True
+                value=_values.get("noise_mean", 0.05),
+                step=0.01,
+                label="Noise Amp Mean",
+                debounce=True,
             ),
             "noise_std": mo.ui.number(
-                value=0.0, step=0.005, label="Noise Amp Std", debounce=True
+                value=_values.get("noise_std", 0.0),
+                step=0.005,
+                label="Noise Amp Std",
+                debounce=True,
             ),
         }
     )
-    regen_btn = mo.ui.button(label="Regenerate Config", kind="warn")
-    load_config_file = mo.ui.file(
-        filetypes=[".json", ".yml", ".yaml"],
-        multiple=False,
-        label="Load Device / Shuttle Config",
+
+    def regenerate_device(_):
+
+        set_imported_device(None)
+
+        set_regen_revision(get_regen_revision() + 1)
+
+    regen_btn = mo.ui.button(
+        label="Regenerate Config",
+        kind="warn",
+        on_click=regenerate_device,
     )
+
+    return (
+        device_selector,
+        config_controls,
+        regen_btn,
+    )
+
+
+@app.cell
+def _(mo):
+
     view_mode = mo.ui.radio(
         options={
             "Ray Navigation": "ray",
@@ -97,17 +218,145 @@ def _(mo):
         value="Ray Navigation",
         label="Mode",
     )
+
     resolution_slider = mo.ui.slider(
-        start=40, stop=400, step=20, value=200, label="Resolution"
+        start=40,
+        stop=400,
+        step=20,
+        value=200,
+        label="Resolution",
     )
+
     return (
-        device_selector,
-        config_controls,
-        regen_btn,
-        load_config_file,
         view_mode,
         resolution_slider,
     )
+
+
+@app.cell
+def _(mo):
+
+    load_config_file = mo.ui.file(
+        filetypes=[".json", ".yml", ".yaml"],
+        multiple=False,
+        label="Load Device / Shuttle Config",
+    )
+
+    return (load_config_file,)
+
+
+@app.cell
+def _(
+    load_config_file,
+    json,
+    yaml,
+    np,
+    from_device_schema,
+    device_config_to_gui_values,
+    get_imported_signature,
+    set_imported_signature,
+    set_imported_device,
+    set_device_gui_values,
+):
+    if load_config_file.value:
+        uploaded = load_config_file.value[0]
+
+        _signature = (
+            uploaded.name,
+            bytes(uploaded.contents),
+        )
+
+        if _signature != get_imported_signature():
+            try:
+                text = uploaded.contents.decode("utf-8")
+
+                if uploaded.name.lower().endswith(".json"):
+                    parsed = json.loads(text)
+                else:
+                    parsed = yaml.safe_load(text)
+
+                config = None
+                schema = None
+                _points = None
+
+                if not isinstance(parsed, dict):
+                    raise ValueError("Device configuration must be a JSON/YAML object")
+
+                if "device" in parsed and "points" in parsed:
+                    schema = parsed["device"]
+                    _points = parsed["points"]
+
+                elif "geometry" in parsed and "physics" in parsed:
+                    schema = parsed
+
+                elif "n_dots" in parsed and "capacitances" in parsed:
+                    config = parsed
+
+                else:
+                    raise ValueError("Unrecognized device configuration format")
+
+                if schema is not None:
+                    config = from_device_schema(schema)
+
+                if config is None:
+                    raise ValueError("Could not construct device configuration")
+
+                # Validate the fields needed by the physical model.
+                if "n_dots" not in config:
+                    raise ValueError("Missing n_dots")
+
+                if "capacitances" not in config:
+                    raise ValueError("Missing capacitances")
+
+                for _key in ("Cdd", "Cgd", "Cds", "Cgs"):
+                    if _key not in config["capacitances"]:
+                        raise ValueError(f"Missing capacitance matrix: {_key}")
+
+                _n = int(config["n_dots"])
+
+                if _n not in (2, 3, 5, 6):
+                    raise ValueError(f"Unsupported dot count: {_n}")
+
+                _n_sensors = (_n - 1) // 3 + 1
+
+                _n_gates = _n + _n_sensors
+
+                expected_shapes = {
+                    "Cdd": (_n, _n),
+                    "Cgd": (_n, _n_gates),
+                    "Cds": (_n_sensors, _n),
+                    "Cgs": (_n_sensors, _n_gates),
+                }
+
+                for name, expected in expected_shapes.items():
+                    matrix = np.asarray(
+                        config["capacitances"][name],
+                        dtype=float,
+                    )
+
+                    if matrix.shape != expected:
+                        raise ValueError(
+                            f"{name} has shape {matrix.shape}; expected {expected}"
+                        )
+
+                    if not np.all(np.isfinite(matrix)):
+                        raise ValueError(f"{name} contains non-finite values")
+
+                _imported = {
+                    "config": config,
+                    "schema": schema,
+                    "points": _points,
+                }
+
+                gui_values = device_config_to_gui_values(config)
+
+                # Commit only after parsing and validation succeed.
+                set_imported_device(_imported)
+                set_device_gui_values(gui_values)
+                set_imported_signature(_signature)
+
+            except Exception as e:
+                print(f"Device import failed: {e}")
 
 
 @app.cell
@@ -191,50 +440,52 @@ def _(
     WhiteNoise,
     config_controls,
     device_selector,
-    from_device_schema,
     generate_device_config,
+    get_imported_device,
+    get_imported_signature,
+    get_regen_revision,
     json,
-    load_config_file,
     np,
     regen_btn,
     to_device_schema,
-    yaml,
 ):
-    _ = regen_btn.value
+    _regen_revision = get_regen_revision()
+    # --------------------------------------------------
+    # Determine the active configuration source
+    # --------------------------------------------------
+
+    _imported = get_imported_device()
+
     n_selected = int(device_selector.value)
+
     active_device_config = None
     active_device_schema = None
     uploaded_points_from_file = None
     upload_signature = None
-    if load_config_file.value:
-        _f = load_config_file.value[0]
-        upload_signature = (_f.name, bytes(_f.contents))
-        try:
-            parsed = (
-                json.loads(_f.contents.decode())
-                if _f.name.lower().endswith(".json")
-                else yaml.safe_load(_f.contents.decode())
-            )
-            if isinstance(parsed, dict):
-                if "device" in parsed and "points" in parsed:
-                    active_device_schema = parsed["device"]
-                    active_device_config = from_device_schema(active_device_schema)
-                    uploaded_points_from_file = parsed["points"]
-                elif "geometry" in parsed and "physics" in parsed:
-                    active_device_schema = parsed
-                    active_device_config = from_device_schema(parsed)
-                elif "n_dots" in parsed and "capacitances" in parsed:
-                    active_device_config = parsed
-        except Exception as e:
-            print(f"Device import failed: {e}")
-    if (
-        active_device_config is None
-        or int(active_device_config.get("n_dots", -1)) != n_selected
-    ):
+
+    # --------------------------------------------------
+    # Imported device takes precedence
+    # --------------------------------------------------
+
+    if _imported is not None:
+        active_device_config = _imported["config"]
+
+        active_device_schema = _imported.get("schema")
+
+        uploaded_points_from_file = _imported.get("points")
+
+        upload_signature = get_imported_signature()
+
+    # --------------------------------------------------
+    # Otherwise generate from GUI parameters
+    # --------------------------------------------------
+
+    else:
         c = config_controls.value
+
         active_device_config = generate_device_config.generate_device_config(
             n_dots=n_selected,
-            seed=int(c["seed"]) if c["seed"] is not None else None,
+            seed=(int(c["seed"]) if c["seed"] is not None else None),
             charging_energy=float(c["ec_mean"]),
             charging_energy_std=float(c["ec_std"]),
             dot_dot_cap=float(c["dd_mean"]),
@@ -244,37 +495,128 @@ def _(
             noise_amplitude=float(c["noise_mean"]),
             noise_amplitude_std=float(c["noise_std"]),
         )
-        active_device_schema = None
-        uploaded_points_from_file = None
+
+    # --------------------------------------------------
+    # Normalize the schema
+    # --------------------------------------------------
+
     if active_device_schema is None:
         active_device_schema = to_device_schema(active_device_config)
+
+    # --------------------------------------------------
+    # Device dimensions and gate names
+    # --------------------------------------------------
+
     n_dots = int(active_device_config["n_dots"])
+
     n_plungers = n_dots
+
     n_sensors = (n_dots - 1) // 3 + 1
-    plunger_names = [f"P{_i + 1}" for _i in range(n_plungers)]
-    sensor_names = [f"S{_i + 1}" for _i in range(n_sensors)]
+
+    plunger_names = [f"P{i + 1}" for i in range(n_plungers)]
+
+    sensor_names = [f"S{i + 1}" for i in range(n_sensors)]
+
     all_gate_names = plunger_names + sensor_names
+
     n_gates = len(all_gate_names)
+
+    # --------------------------------------------------
+    # Preserve exact capacitance matrices
+    # --------------------------------------------------
+
     caps = active_device_config["capacitances"]
-    Cdd, Cgd, Cds, Cgs = (
-        np.array(caps[_k], dtype=float) for _k in ("Cdd", "Cgd", "Cds", "Cgs")
+
+    Cdd = np.array(
+        caps["Cdd"],
+        dtype=float,
     )
-    phys_params = active_device_config.get("physical_parameters", {})
-    charging_energy = float(phys_params.get("charging_energy", 0.013))
+
+    Cgd = np.array(
+        caps["Cgd"],
+        dtype=float,
+    )
+
+    Cds = np.array(
+        caps["Cds"],
+        dtype=float,
+    )
+
+    Cgs = np.array(
+        caps["Cgs"],
+        dtype=float,
+    )
+
+    # --------------------------------------------------
+    # Physical parameters
+    # --------------------------------------------------
+
+    phys_params = active_device_config.get(
+        "physical_parameters",
+        {},
+    )
+
+    charging_energy = float(
+        phys_params.get(
+            "charging_energy",
+            0.013,
+        )
+    )
+
+    charge_carrier = str(
+        phys_params.get(
+            "charge_carrier",
+            "electrons",
+        )
+    )
+
+    temperature = float(
+        phys_params.get(
+            "temperature",
+            0.1,
+        )
+    )
+
+    coulomb_peak_width = float(
+        phys_params.get(
+            "coulomb_peak_width",
+            0.0005,
+        )
+    )
+
+    noise_amplitude = float(
+        phys_params.get(
+            "noise_amplitude",
+            0.05,
+        )
+    )
+
+    # --------------------------------------------------
+    # Construct the physical device
+    # --------------------------------------------------
+
     active_device = ChargeSensedDotArray(
         Cdd=Cdd,
         Cgd=Cgd,
         Cds=Cds,
         Cgs=Cgs,
-        charge_carrier=str(phys_params.get("charge_carrier", "electrons")),
-        coulomb_peak_width=float(phys_params.get("coulomb_peak_width", 0.0005)),
-        T=float(phys_params.get("temperature", 0.1)),
-        noise_model=WhiteNoise(
-            amplitude=float(phys_params.get("noise_amplitude", 0.05))
-        ),
+        charge_carrier=charge_carrier,
+        coulomb_peak_width=coulomb_peak_width,
+        T=temperature,
+        noise_model=WhiteNoise(amplitude=noise_amplitude),
     )
+
     carrier_sign = -1 if active_device.charge_carrier == "electrons" else 1
-    device_key = json.dumps(active_device_schema, sort_keys=True)
+
+    # --------------------------------------------------
+    # Device identity
+    # --------------------------------------------------
+
+    device_key = json.dumps(
+        active_device_config,
+        sort_keys=True,
+    )
+
     return (
         active_device_config,
         active_device_schema,
@@ -306,12 +648,13 @@ def _(
     device_selector,
     json,
     load_config_file,
+    get_imported_device,
     mo,
     regen_btn,
     yaml,
 ):
     p = active_device_config.get("physical_parameters", {})
-    n = active_device_config["n_dots"]
+    _n = active_device_config["n_dots"]
 
     def dl(data, filename, label, mimetype="application/json"):
         return mo.download(data=data, filename=filename, label=label, mimetype=mimetype)
@@ -320,22 +663,28 @@ def _(
         [
             dl(
                 json.dumps(active_device_config, indent=2).encode(),
-                f"device_config_{n}dot.json",
+                f"device_config_{_n}dot.json",
                 "Save Device Config JSON",
             ),
             dl(
                 yaml.safe_dump(active_device_config).encode(),
-                f"device_config_{n}dot.yml",
+                f"device_config_{_n}dot.yml",
                 "Save Device Config YAML",
                 "text/yaml",
             ),
             dl(
                 json.dumps(active_device_schema, indent=2).encode(),
-                f"device_schema_{n}dot.json",
+                f"device_schema_{_n}dot.json",
                 "Save Device Schema",
             ),
         ]
     )
+    source = (
+        "Imported configuration"
+        if get_imported_device() is not None
+        else "GUI-generated configuration"
+    )
+
     config_panel = mo.accordion(
         {
             "Physical Parameters & Device Config": mo.vstack(
@@ -362,7 +711,11 @@ def _(
                     ),
                     device_downloads,
                     mo.md(
-                        f"**Active:** {n} dots | seed {p.get('seed')} | E_c {p.get('charging_energy', 0.013):.4f} V"
+                        f"**Active device:** {_n} dots  \n"
+                        f"**Source:** {source}  \n"
+                        f"**Seed:** {p.get('seed')}  \n"
+                        f"**Charging energy:** "
+                        f"{p.get('charging_energy', 0.013):.8f} V"
                     ),
                 ]
             )
@@ -473,11 +826,11 @@ def _(
     ray_fig = None
     ray_summary = None
     if view_mode.value == "ray":
-        values = ray_controls.value
+        _values = ray_controls.value
         v_start = np.array(
-            [values[f"{_g}_start"] for _g in all_gate_names], dtype=float
+            [_values[f"{_g}_start"] for _g in all_gate_names], dtype=float
         )
-        v_end = np.array([values[f"{_g}_end"] for _g in all_gate_names], dtype=float)
+        v_end = np.array([_values[f"{_g}_end"] for _g in all_gate_names], dtype=float)
         lam = np.linspace(0, 1, int(resolution_slider.value))
         _vg = v_start[None, :] + lam[:, None] * (v_end - v_start)[None, :]
         _sensor, ideal = active_device.charge_sensor_open(carrier_sign * _vg)
@@ -495,8 +848,8 @@ def _(
             qt = tuple(_q.astype(int))
             if not charge_configs or charge_configs[-1] != qt:
                 charge_configs.append(qt)
-        key, old_commit, old_reset = get_ray_revision()
-        if key != device_key or ray_reset_btn.value != old_reset:
+        _key, old_commit, old_reset = get_ray_revision()
+        if _key != device_key or ray_reset_btn.value != old_reset:
             set_state([0] * n_dots)
             set_history([])
             set_ray_revision((device_key, commit_btn.value, ray_reset_btn.value))
@@ -796,11 +1149,11 @@ def _(
         set_static_revision((static_reset_btn.value, device_key, None))
     elif static_load_file.value:
         _f = static_load_file.value[0]
-        signature = (_f.name, bytes(_f.contents))
+        _signature = (_f.name, bytes(_f.contents))
         try:
             data = json.loads(_f.contents.decode())
-            if isinstance(data, dict) and signature != previous_file:
-                set_static_revision((static_reset_btn.value, device_key, signature))
+            if isinstance(data, dict) and _signature != previous_file:
+                set_static_revision((static_reset_btn.value, device_key, _signature))
                 set_static_cache(data)
         except Exception as e:
             print(f"Invalid static cache: {e}")
@@ -1894,7 +2247,7 @@ def _(
     if view_mode.value == "shuttle" and csd_charts is not None:
         for _sel in csd_charts.value:
             if isinstance(_sel, list) and _sel:
-                points = [
+                _points = [
                     p
                     for p in _sel
                     if isinstance(p, dict)
@@ -1902,13 +2255,13 @@ def _(
                     and "x" in p
                     and "y" in p
                 ]
-                if not points:
-                    points = [
+                if not _points:
+                    _points = [
                         p for p in _sel if isinstance(p, dict) and "x" in p and "y" in p
                     ]
-                if points:
-                    cx = float(np.mean([float(_p["x"]) for _p in points]))
-                    cy = float(np.mean([float(_p["y"]) for _p in points]))
+                if _points:
+                    cx = float(np.mean([float(_p["x"]) for _p in _points]))
+                    cy = float(np.mean([float(_p["y"]) for _p in _points]))
                     if get_last_click() != (slide_idx, cx, cy):
                         _wps = list(get_waypoints())
                         _idx = min(slide_idx, len(_wps) - 1)
