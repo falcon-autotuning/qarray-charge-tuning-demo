@@ -19,7 +19,6 @@ HUB_WORKDIR="/tmp/falcon-hub-e2e"
 HUB_LOG="/tmp/falcon-hub-e2e.log"
 NATS_PORT=4222
 NATS_HOST="127.0.0.1"
-NATS_CONTAINER="falcon-e2e-nats"
 
 mkdir -p "$SETUP_DIR" "$HUB_WORKDIR"
 
