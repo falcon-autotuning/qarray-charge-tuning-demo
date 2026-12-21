@@ -27,8 +27,10 @@ echo "=========================================================="
 echo " 1. Generating Device & Hub Configurations"
 echo "=========================================================="
 PYTHON_BIN="${PYTHON_BIN:-$(if [[ -x "$DEMO_ROOT/venv/bin/python" ]]; then echo "$DEMO_ROOT/venv/bin/python"; else echo "python3"; fi)}"
+N_DOTS="${N_DOTS:-3}"
+TEST_FILE="${TEST_FILE:-$DEMO_ROOT/tests/test_e2e_roundtrip.fal}"
 "$PYTHON_BIN" "$DEMO_ROOT/scripts/generate_device_config.py" \
-  --n-dots 3 \
+  --n-dots "$N_DOTS" \
   --seed 42 \
   --working-dir "$HUB_WORKDIR" \
   --output-dir "$SETUP_DIR"
@@ -51,9 +53,15 @@ cleanup() {
     kill "$HUB_PID" 2>/dev/null || true
     wait "$HUB_PID" 2>/dev/null || true
   fi
+  if pkill -x instrument-script-server 2>/dev/null; then
+    echo "Stopped instrument-script-server."
+  fi
   echo "✅ Cleanup complete."
 }
 trap cleanup EXIT
+
+# Ensure no stale simulator daemon is attached from a previous device config
+pkill -x instrument-script-server 2>/dev/null || true
 
 echo "=========================================================="
 echo " 3. Launching instrument-hub"
@@ -97,5 +105,5 @@ echo "=========================================================="
 FALCON_LIB="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib"
 export LD_LIBRARY_PATH="$FALCON_LIB:${LD_LIBRARY_PATH:-}"
 export FALCON_LIBRARY_PATH="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/share/falcon"
-falcon-test "$DEMO_ROOT/tests/test_e2e_roundtrip.fal"
+falcon-test "$TEST_FILE"
 echo "✅ End-to-end roundtrip test passed successfully!"

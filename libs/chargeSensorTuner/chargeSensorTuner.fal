@@ -81,25 +81,15 @@ routine ControlPointToPoint(controlAxis::ControlPoint cp) -> (point::Point pt) {
     }
 }
 
-// Performs a 1D trace measurement across the DomainAxis using the instrument hub
-routine MeasureTrace(domainAxis::DomainAxis axis, int resolution) -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+// Performs a 1D trace measurement across the DomainAxis for multiple getters in one request
+routine MeasureTraces(
+    domainAxis::DomainAxis axis,
+    int resolution,
+    ports::Ports getters
+) -> (array::Array<labelledMeasuredArray::LabelledMeasuredArray> traces) {
     waveform::Waveform wf = MakeRayWaveform(axis, resolution);
     array::Array<waveform::Waveform> waveforms = array::Array.New();
     waveforms.PushBack(wf);
-
-    // Retrieve meters / getters from hub or default execution port
-    ports::Ports knobs;
-    ports::Ports meters;
-    ports::Ports settings;
-    knobs, meters, settings = hub::RequestPortPayload(10000);
-
-    array::Array<instrumentPort::InstrumentPort> rawGetters = array::Array.New();
-    if (meters.Size() > 0) {
-        rawGetters.PushBack(meters.Get(0));
-    } else {
-        rawGetters.PushBack(instrumentPort::InstrumentPort.NewExecutionClock());
-    }
-    ports::Ports getters = ports::Ports.New(rawGetters);
 
     labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(1.0, 0.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
     array::Array<portTransform::PortTransform> rawTransforms = array::Array.New();
@@ -114,7 +104,26 @@ routine MeasureTrace(domainAxis::DomainAxis axis, int resolution) -> (labelledMe
     );
 
     measurementResponse::MeasurementResponse resp = hub::RequestMeasurement(req, 10000);
-    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = resp.Arrays();
+    traces = resp.Arrays();
+}
+
+// Performs a 1D trace measurement across the DomainAxis using the instrument hub
+routine MeasureTrace(domainAxis::DomainAxis axis, int resolution) -> (labelledMeasuredArray::LabelledMeasuredArray trace) {
+    // Retrieve meters / getters from hub or default execution port
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+    knobs, meters, settings = hub::RequestPortPayload(10000);
+
+    array::Array<instrumentPort::InstrumentPort> rawGetters = array::Array.New();
+    if (meters.Size() > 0) {
+        rawGetters.PushBack(meters.Get(0));
+    } else {
+        rawGetters.PushBack(instrumentPort::InstrumentPort.NewExecutionClock());
+    }
+    ports::Ports getters = ports::Ports.New(rawGetters);
+
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = MeasureTraces(axis, resolution, getters);
     if (arrays.Size() > 0) {
         trace = arrays.Get(0);
     }

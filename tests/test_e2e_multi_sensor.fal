@@ -1,0 +1,134 @@
+import (
+    "github.com/falcon-autotuning/std-lib/falconCore/math/discreteSpaces/discreteSpace@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/waveform@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/ports@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/names/instrumentPort@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransform@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransforms@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/domain@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/coupledLabelledDomain@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/domains/labelledDomain@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/axes@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/hub@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.8"
+)
+
+autotuner TestE2EMultiSensor -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_multi_sensor_3gate_ray_roundtrip(TestRunner runner, TestContext t) {
+        ports::Ports knobs;
+        ports::Ports meters;
+        ports::Ports settings;
+        knobs, meters, settings = hub::RequestPortPayload(10000);
+
+        t.ExpectTrue(knobs.Size() > 0, "Hub returned knobs");
+        t.ExpectTrue(meters.Size() >= 2, "Hub returned at least 2 meters");
+
+        // Query P1, P2, P3 knobs for a 3-gate ray sweep (exercises >2 gate scan_history)
+        ports::PortQuery queryP1 = ports::PortQuery.New();
+        queryP1.SetConnection(connection::Connection.NewPlungerGate("P1"));
+        queryP1.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryP1.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        Error err = knobs.IsQueryMatch(queryP1);
+        t.ExpectTrue(err == nil, "Found P1 knob in hub payload");
+        instrumentPort::InstrumentPort p1 = knobs.FindQueryMatch(queryP1);
+
+        ports::PortQuery queryP2 = ports::PortQuery.New();
+        queryP2.SetConnection(connection::Connection.NewPlungerGate("P2"));
+        queryP2.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryP2.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        err = knobs.IsQueryMatch(queryP2);
+        t.ExpectTrue(err == nil, "Found P2 knob in hub payload");
+        instrumentPort::InstrumentPort p2 = knobs.FindQueryMatch(queryP2);
+
+        ports::PortQuery queryP3 = ports::PortQuery.New();
+        queryP3.SetConnection(connection::Connection.NewPlungerGate("P3"));
+        queryP3.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryP3.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        err = knobs.IsQueryMatch(queryP3);
+        t.ExpectTrue(err == nil, "Found P3 knob in hub payload");
+        instrumentPort::InstrumentPort p3 = knobs.FindQueryMatch(queryP3);
+
+        // Query both O1 and O2 sensor readout meters
+        ports::PortQuery queryO1 = ports::PortQuery.New();
+        queryO1.SetConnection(connection::Connection.NewOhmic("O1"));
+        queryO1.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryO1.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        err = meters.IsQueryMatch(queryO1);
+        t.ExpectTrue(err == nil, "Found O1 meter in hub payload");
+        instrumentPort::InstrumentPort o1 = meters.FindQueryMatch(queryO1);
+
+        ports::PortQuery queryO2 = ports::PortQuery.New();
+        queryO2.SetConnection(connection::Connection.NewOhmic("O2"));
+        queryO2.SetInstrument(instrumentPort::Instrument.NewDcVoltageSource());
+        queryO2.SetCharacteristic(instrumentPort::Characteristic.NewNone());
+        err = meters.IsQueryMatch(queryO2);
+        t.ExpectTrue(err == nil, "Found O2 meter in hub payload");
+        instrumentPort::InstrumentPort o2 = meters.FindQueryMatch(queryO2);
+
+        // Build 1D coupled ray waveform across P1, P2, P3
+        array::Array<labelledDomain::LabelledDomain> firstDim = array::Array.New();
+        firstDim.PushBack(labelledDomain::LabelledDomain.FromPort(-0.2, 0.2, p1, true, true));
+        firstDim.PushBack(labelledDomain::LabelledDomain.FromPort(-0.1, 0.1, p2, true, true));
+        firstDim.PushBack(labelledDomain::LabelledDomain.FromPort(0.0, 0.15, p3, true, true));
+        coupledLabelledDomain::CoupledLabelledDomain coupled = coupledLabelledDomain::CoupledLabelledDomain.New(firstDim);
+        axes::Axes<coupledLabelledDomain::CoupledLabelledDomain> domainAxes = axes::Axes.New();
+        domainAxes.PushBack(coupled);
+
+        axes::Axes<int> divisions = axes::Axes.New();
+        divisions.PushBack(25);
+
+        map::Map<string, bool> incMap = map::Map.New();
+        incMap.Set("P1", true);
+        incMap.Set("P2", true);
+        incMap.Set("P3", true);
+        axes::Axes<map::Map<string, bool>> increasing = axes::Axes.New();
+        increasing.PushBack(incMap);
+
+        domain::Domain unitDomain = domain::Domain.New(0.0, 1.0, false, false);
+        waveform::Waveform wf = waveform::Waveform.NewCartesianIdentityWaveform(divisions, domainAxes, increasing, unitDomain);
+
+        array::Array<waveform::Waveform> waveforms = array::Array.New();
+        waveforms.PushBack(wf);
+
+        // Request BOTH O1 and O2 in a single MeasurementRequest
+        array::Array<instrumentPort::InstrumentPort> rawGetters = array::Array.New();
+        rawGetters.PushBack(o1);
+        rawGetters.PushBack(o2);
+        ports::Ports getters = ports::Ports.New(rawGetters);
+
+        labelledDomain::LabelledDomain timeDomain = labelledDomain::LabelledDomain.FromPort(0.0, 1.0, instrumentPort::InstrumentPort.NewExecutionClock(), true, true);
+        array::Array<portTransform::PortTransform> rawTransforms = array::Array.New();
+        portTransforms::PortTransforms transforms = portTransforms::PortTransforms.New(rawTransforms);
+
+        measurementRequest::MeasurementRequest req = measurementRequest::MeasurementRequest.New(
+            "measure_1D_buffered",
+            waveforms,
+            getters,
+            transforms,
+            timeDomain
+        );
+
+        measurementResponse::MeasurementResponse resp = hub::RequestMeasurement(req, 10000);
+        array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = resp.Arrays();
+        t.ExpectTrue(arrays.Size() == 2, "MeasurementResponse contains 2 data arrays");
+
+        labelledMeasuredArray::LabelledMeasuredArray trace0 = arrays.GetIndex(0);
+        labelledMeasuredArray::LabelledMeasuredArray trace1 = arrays.GetIndex(1);
+
+        t.ExpectStrEq(trace0.Connection().Name(), "O1", "First measured array is labelled for O1");
+        t.ExpectStrEq(trace1.Connection().Name(), "O2", "Second measured array is labelled for O2");
+        t.ExpectTrue(trace0.Max() > trace0.Min(), "O1 QArray trace has non-trivial signal variation");
+        t.ExpectTrue(trace1.Max() > trace1.Min(), "O2 QArray trace has non-trivial signal variation");
+
+        -> __end(runner, t);
+    }
+}

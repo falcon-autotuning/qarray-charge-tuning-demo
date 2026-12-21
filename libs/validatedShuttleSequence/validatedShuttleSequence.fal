@@ -311,7 +311,8 @@ routine FindClockPort() -> (
 routine BuildMeasurementRequest(
     point::Point startPoint,
     point::Point endPoint,
-    int numSamples
+    int numSamples,
+    Array<instrumentPort::InstrumentPort> getterPorts
 ) -> (
     MeasurementRequest request,
     Err err
@@ -328,6 +329,8 @@ routine BuildMeasurementRequest(
         err = Err.New("Measurement requires at least one gate");
     } elif (startPoint.Size() != endPoint.Size()) {
         err = Err.New("Start and end points have different dimensions");
+    } elif (getterPorts.Size() == 0) {
+        err = Err.New("Measurement requires at least one getter port");
     }
 
     Array<labelledDomain::LabelledDomain> domains =
@@ -446,9 +449,6 @@ routine BuildMeasurementRequest(
                 Array.New();
 
             waveforms.PushBack(sweep);
-
-            Array<instrumentPort::InstrumentPort> getterPorts =
-                Array.New();
 
             ports::Ports getters =
                 ports::Ports.New(getterPorts);
@@ -714,6 +714,22 @@ routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
     }
 }
 
+routine CollectGetterPorts(
+    int timeoutMs
+) -> (
+    Array<instrumentPort::InstrumentPort> getterPorts
+) {
+    ports::Ports knobs;
+    ports::Ports meters;
+    ports::Ports settings;
+    knobs, meters, settings = RequestPortPayload(timeoutMs);
+
+    getterPorts = Array.New();
+    for i in 0:meters.Size() {
+        getterPorts.PushBack(meters.GetIndex(i));
+    }
+}
+
 autotuner ValidatedShuttleSequence(
     int timeoutMs,
 ) -> (
@@ -762,7 +778,15 @@ autotuner ValidatedShuttleSequence(
             terminal;
         }
 
-        MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
+        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs);
+
+        MeasurementRequest request;
+        Err reqErr;
+        request, reqErr = BuildMeasurementRequest(CurrentVoltageState(), target, 10, getterPorts);
+        if (reqErr != nil) {
+            err = reqErr;
+            terminal;
+        }
         MeasurementResponse resp =
             RequestMeasurement(
                 request,
@@ -807,7 +831,15 @@ autotuner ValidatedShuttleSequence(
             err = Err.New("voltage was unsafe for the device");
             terminal;
         }
-        MeasurementRequest request = BuildMeasurementRequest(CurrentVoltageState(), target, 10);
+        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs);
+
+        MeasurementRequest request;
+        Err reqErr;
+        request, reqErr = BuildMeasurementRequest(CurrentVoltageState(), target, 10, getterPorts);
+        if (reqErr != nil) {
+            err = reqErr;
+            terminal;
+        }
         MeasurementResponse resp =
             RequestMeasurement(
                 request,
