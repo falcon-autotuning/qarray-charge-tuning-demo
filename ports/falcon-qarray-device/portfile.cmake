@@ -68,9 +68,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO falcon-autotuning/falcon-qarray-device
     REF v${VERSION}
-    SHA512 9e0b62d83ca8cc17940b01b5daed6355da1a2c35360bd7ba8d6b587d97da1a715b406a65b6b40b07d4c782872e9c10d7055ca50e99b654320eba666c84ab8262
-    PATCHES
-        multi-sensor-scan.patch
+    SHA512 b97904669202f857744569a397708d2cc9c26f11625bb74f1bbb380a45dce600f760a73f0a65d521243b0d38fa155465043def79b59f3eb11be95bb3f71533fc
 )
 
 vcpkg_cmake_configure(
