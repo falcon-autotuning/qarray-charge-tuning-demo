@@ -61,12 +61,10 @@ class SensorRetuner(anywidget.AnyWidget):
         const gradientPanel = document.createElement("div");
         gradientPanel.className = "sensor-gradient-panel";
 
-        const signedGradientLabel = document.createElement("span");
         const absoluteGradientLabel = document.createElement("span");
         const maximumGradientLabel = document.createElement("span");
 
         gradientPanel.append(
-            signedGradientLabel,
             absoluteGradientLabel,
             maximumGradientLabel
         );
@@ -258,14 +256,11 @@ class SensorRetuner(anywidget.AnyWidget):
             const gradient = interpolateGradient(voltage);
             const absoluteGradient = Math.abs(gradient);
 
-            signedGradientLabel.textContent =
-                `dI/dV: ${formatNumber(gradient)} a.u./V`;
-
             absoluteGradientLabel.textContent =
                 `|dI/dV|: ${formatNumber(absoluteGradient)} a.u./V`;
 
             maximumGradientLabel.textContent =
-                `Maximum |dI/dV|: ${formatNumber(maximumGradient)} a.u./V`;
+                `Max |dI/dV|: ${formatNumber(maximumGradient)} a.u./V`;
         }
 
         function updateLineLocally(voltage) {
@@ -691,7 +686,7 @@ class SensorRetuner(anywidget.AnyWidget):
         font-weight: 500;
     }
 
-    .sensor-gradient-panel span:nth-child(2) {
+    .sensor-gradient-panel span:nth-child(1) {
         color: #2563eb;
         font-weight: 700;
     }

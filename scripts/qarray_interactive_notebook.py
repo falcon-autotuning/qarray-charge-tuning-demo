@@ -43,9 +43,7 @@ def _():
 
 @app.cell(hide_code=True)
 def _(mo):
-    mo.md(
-        "# Quantum-dot navigation and interactive shuttling\nOne shared device for Ray Navigation, Static 2D, and Shuttle Sequence."
-    )
+    mo.md("# QArray based interactive measurement utility")
 
 
 @app.cell
@@ -1042,13 +1040,19 @@ def _(
     def update_v0(gate):
         def callback(value):
             current = dict(get_shuttle_v0_draft())
+
             new_value = float(value)
             old_value = current.get(gate)
+
             if old_value is None or abs(float(old_value) - new_value) > 1e-9:
                 current[gate] = new_value
                 set_shuttle_v0_draft(current)
 
         return callback
+
+    # --------------------------------------------------
+    # Step 1: Measurement origin V0,k
+    # --------------------------------------------------
 
     shuttle_v0_controls = mo.ui.dictionary(
         {
@@ -1062,11 +1066,35 @@ def _(
         }
     )
 
-    primary_gate_selector = mo.ui.dropdown(
-        options=plunger_names,
-        value=plunger_names[0],
-        label="Primary Gate",
+    shuttle_retune_span = mo.ui.slider(
+        0.005,
+        0.05,
+        step=0.005,
+        value=0.02,
+        label="Sensor Retune Span",
     )
+
+    shuttle_v0_panel = mo.vstack(
+        [
+            mo.md(
+                rf"### Measurement Origin: "
+                rf"$\mathbf{{V}}_{{0,{_idx}}}$"
+            ),
+            mo.hstack(
+                [mo.md("**Gate**")] + [mo.md(f"**{g}**") for g in all_gate_names],
+                widths="equal",
+            ),
+            mo.hstack(
+                [mo.md(f"**V0,{_idx}**")]
+                + [shuttle_v0_controls[g] for g in all_gate_names],
+                widths="equal",
+            ),
+        ]
+    )
+
+    # --------------------------------------------------
+    # Step 2: Virtual gate directions and CSD domain
+    # --------------------------------------------------
 
     shuttle_x_controls = mo.ui.dictionary(
         {
@@ -1122,37 +1150,15 @@ def _(
         label="2D CSD Resolution",
     )
 
-    shuttle_retune_span = mo.ui.slider(
-        0.005,
-        0.05,
-        step=0.005,
-        value=0.02,
-        label="Sensor Retune Span",
-    )
-
-    shuttle_blip_prominence = mo.ui.slider(
-        0.5,
-        20.0,
-        step=0.5,
-        value=3.0,
-        label="Blip Prominence",
-    )
-
-    shuttle_controls_panel = mo.vstack(
+    shuttle_xy_panel = mo.vstack(
         [
             mo.md(
-                rf"### Virtual Gate Basis: "
-                rf"$\mathbf{{V}}=\mathbf{{V}}_{{0,{_idx}}}"
-                rf"+x\mathbf{{X}}+y\mathbf{{Y}}$"
+                r"### Virtual Gate Directions: "
+                r"$\mathbf{V}=\mathbf{V}_{0,k}"
+                r"+x\mathbf{X}+y\mathbf{Y}$"
             ),
             mo.hstack(
                 [mo.md("**Axis**")] + [mo.md(f"**{g}**") for g in all_gate_names],
-                widths="equal",
-            ),
-            # NEW: Editable V0,k row.
-            mo.hstack(
-                [mo.md(f"**V0,{_idx}**")]
-                + [shuttle_v0_controls[g] for g in all_gate_names],
                 widths="equal",
             ),
             mo.hstack(
@@ -1163,18 +1169,51 @@ def _(
                 [mo.md("**Y**")] + [shuttle_y_controls[g] for g in all_gate_names],
                 widths="equal",
             ),
+        ]
+    )
+
+    shuttle_csd_controls_panel = mo.vstack(
+        [
+            shuttle_xy_panel,
             mo.hstack(
                 [
-                    primary_gate_selector,
                     shuttle_x_min,
                     shuttle_x_max,
                     shuttle_y_min,
                     shuttle_y_max,
                     shuttle_csd_res,
-                    shuttle_blip_prominence,
-                ]
+                ],
+                justify="start",
+                gap=2,
             ),
         ]
+    )
+
+    # --------------------------------------------------
+    # Step 3: Trajectory confirmation controls
+    # --------------------------------------------------
+
+    primary_gate_selector = mo.ui.dropdown(
+        options=plunger_names,
+        value=plunger_names[0],
+        label="Primary Gate",
+    )
+
+    shuttle_blip_prominence = mo.ui.slider(
+        0.5,
+        20.0,
+        step=0.5,
+        value=3.0,
+        label="Blip Prominence",
+    )
+
+    shuttle_confirmation_controls = mo.hstack(
+        [
+            primary_gate_selector,
+            shuttle_blip_prominence,
+        ],
+        justify="start",
+        gap=2,
     )
 
     return (
@@ -1189,7 +1228,9 @@ def _(
         shuttle_csd_res,
         shuttle_retune_span,
         shuttle_blip_prominence,
-        shuttle_controls_panel,
+        shuttle_v0_panel,
+        shuttle_csd_controls_panel,
+        shuttle_confirmation_controls,
     )
 
 
@@ -1411,7 +1452,11 @@ def _(
                 "Drag each red line to select the sensor voltage, or click Auto Tune."
             ),
             shuttle_retune_span,
-            *[sensor_retuner_widgets[name] for name in sensor_names],
+            mo.hstack(
+                [sensor_retuner_widgets[name] for name in sensor_names],
+                wrap=True,
+                justify="start",
+            ),
         ]
     )
 
@@ -1839,10 +1884,48 @@ def _(
         label="Set next from (x,y)", on_click=apply_manual
     ).style({"width": "fit-content", "white-space": "nowrap"})
 
-    shuttle_navigation_panel = mo.hstack(
-        [prev_btn, next_btn, shuttle_reset_btn, manual_x, manual_y, set_manual_btn]
+    # --------------------------------------------------
+    # Manual waypoint selection
+    # Used inside Step 2
+    # --------------------------------------------------
+
+    shuttle_manual_panel = mo.vstack(
+        [
+            mo.md(
+                "Enter virtual coordinates to select the next "
+                "waypoint without clicking the 2D CSD."
+            ),
+            mo.hstack(
+                [
+                    manual_x,
+                    manual_y,
+                    set_manual_btn,
+                ],
+                justify="start",
+                gap=2,
+            ),
+        ]
     )
-    return (shuttle_navigation_panel,)
+
+    # --------------------------------------------------
+    # Sequence navigation
+    # Displayed after Step 3
+    # --------------------------------------------------
+
+    shuttle_navigation_panel = mo.hstack(
+        [
+            prev_btn,
+            next_btn,
+            shuttle_reset_btn,
+        ],
+        justify="start",
+        gap=2,
+    )
+
+    return (
+        shuttle_navigation_panel,
+        shuttle_manual_panel,
+    )
 
 
 @app.cell
@@ -1991,43 +2074,109 @@ def _(mo, SortableWaypoints):
 
 
 @app.cell
-def _(active_device_schema, get_slide_idx, get_waypoints, json, mo, sortable_waypoints):
+def _(
+    active_device_schema,
+    get_slide_idx,
+    get_waypoints,
+    json,
+    mo,
+    sortable_waypoints,
+):
     _wps = get_waypoints()
-    doc = {"device": active_device_schema, "points": _wps}
-    shuttle_json = json.dumps(doc, indent=2)
+
+    doc = {
+        "device": active_device_schema,
+        "points": _wps,
+    }
+
+    shuttle_json = json.dumps(
+        doc,
+        indent=2,
+    )
+
     json_editor = mo.ui.code_editor(
         value=shuttle_json,
         language="json",
         min_height=260,
         label="Shuttle Configuration JSON",
     )
+
     apply_json_btn = mo.ui.run_button(label="Apply Shuttle JSON")
+
     shuttle_download = mo.download(
         data=shuttle_json.encode(),
         filename="shuttle_configuration.json",
         mimetype="application/json",
         label="Export Shuttle JSON",
     )
+
+    # --------------------------------------------------
+    # Sortable waypoint rows
+    # --------------------------------------------------
+
     _rows = [
         {
             "Sequence": _i,
-            "Waypoint": _w.get("name", f"Waypoint {_i}"),
-            "Primary Gate": _w.get("primary_gate", ""),
+            "Waypoint": _w.get(
+                "name",
+                f"Waypoint {_i}",
+            ),
+            "Primary Gate": _w.get(
+                "primary_gate",
+                "",
+            ),
             "_active": _i == get_slide_idx(),
             **{_g: round(float(_v), 6) for _g, _v in _w.get("point", {}).items()},
         }
         for _i, _w in enumerate(_wps)
     ]
+
     sortable_waypoints.widget.rows = _rows
+
+    # --------------------------------------------------
+    # Collapsible JSON editor
+    # --------------------------------------------------
+
+    shuttle_json_editor_panel = mo.accordion(
+        {
+            "Configuration JSON": mo.vstack(
+                [
+                    mo.md(
+                        "Edit the shuttle configuration directly, "
+                        "then click Apply Shuttle JSON to load it."
+                    ),
+                    json_editor,
+                    mo.hstack(
+                        [
+                            apply_json_btn,
+                            shuttle_download,
+                        ],
+                        justify="start",
+                        gap=2,
+                    ),
+                ]
+            )
+        }
+    )
+
+    # --------------------------------------------------
+    # Main shuttle configuration
+    # --------------------------------------------------
+
     shuttle_json_panel = mo.vstack(
         [
-            mo.md("### Shuttle configuration: drag, rename, delete, import/export"),
+            mo.md("### Shuttle Configuration"),
+            mo.md("Drag to reorder waypoints, rename entries, or delete waypoints."),
             sortable_waypoints,
-            json_editor,
-            mo.hstack([apply_json_btn, shuttle_download]),
+            shuttle_json_editor_panel,
         ]
     )
-    return json_editor, apply_json_btn, shuttle_json_panel
+
+    return (
+        json_editor,
+        apply_json_btn,
+        shuttle_json_panel,
+    )
 
 
 @app.cell
@@ -2137,39 +2286,135 @@ def _(
 def _(
     mo,
     csd_charts,
-    shuttle_controls_panel,
+    shuttle_v0_panel,
+    shuttle_csd_controls_panel,
+    shuttle_confirmation_controls,
     shuttle_navigation_panel,
+    shuttle_manual_panel,
     shuttle_trajectory_panel,
     shuttle_json_panel,
     sensor_retuning_panel,
 ):
+    # ==================================================
+    # STEP 1: RETUNE CHARGE SENSORS
+    # ==================================================
+
+    step1_content = mo.vstack(
+        [
+            mo.md(
+                "Adjust the measurement origin and retune "
+                "the charge sensors before selecting the "
+                "next waypoint."
+            ),
+            shuttle_v0_panel,
+            sensor_retuning_panel,
+        ],
+        gap=2,
+    )
+
     step1 = mo.accordion(
         {
-            "Step 1: Retune Charge Sensors": (
-                sensor_retuning_panel
-                if sensor_retuning_panel is not None
-                else mo.md("Loading sensor measurements...")
-            )
+            "Step 1: Retune Charge Sensors": step1_content,
         }
     )
 
+    # ==================================================
+    # STEP 2: SELECT NEXT WAYPOINT
+    # ==================================================
+
+    # Manual selection is optional and collapsible.
+
+    manual_selection = mo.accordion(
+        {
+            "Manual Waypoint Selection (x, y)": (shuttle_manual_panel),
+        }
+    )
+
+    # Interactive CSD plots.
+
+    if csd_charts is not None:
+        csd_plot_panel = mo.hstack(
+            list(csd_charts),
+            widths="equal",
+        )
+
+    else:
+        csd_plot_panel = mo.md("Loading 2D charge stability diagrams...")
+
+    step2_content = mo.vstack(
+        [
+            mo.md(
+                "Configure the virtual-gate directions and "
+                "measurement range, then click the 2D CSD "
+                "to select the next waypoint."
+            ),
+            shuttle_csd_controls_panel,
+            csd_plot_panel,
+            manual_selection,
+        ],
+        gap=2,
+    )
+
+    step2 = mo.accordion(
+        {
+            "Step 2: Select the Next Waypoint": (step2_content),
+        }
+    )
+
+    # ==================================================
+    # STEP 3: CONFIRM RESULTS
+    # ==================================================
+
+    if shuttle_trajectory_panel is not None:
+        trajectory_content = shuttle_trajectory_panel
+
+    else:
+        trajectory_content = mo.md(
+            "Select a waypoint in Step 2 to display the trajectory and ray blips."
+        )
+
+    step3_content = mo.vstack(
+        [
+            mo.md(
+                "Review the selected trajectory and "
+                "charge-sensor blips before confirming "
+                "the next slide."
+            ),
+            shuttle_confirmation_controls,
+            trajectory_content,
+        ],
+        gap=2,
+    )
+
+    step3 = mo.accordion(
+        {
+            "Step 3: Confirm the Results": step3_content,
+        }
+    )
+
+    # ==================================================
+    # NAVIGATION
+    # ==================================================
+
+    navigation_section = mo.vstack(
+        [
+            shuttle_navigation_panel,
+        ]
+    )
+
+    # ==================================================
+    # COMPLETE SHUTTLE UI
+    # ==================================================
+
     shuttle_panel = mo.vstack(
         [
-            shuttle_controls_panel,
             step1,
-            mo.md("### Step 2: Select the next waypoint on the 2D CSD"),
-            mo.hstack(
-                list(csd_charts),
-                widths="equal",
-            )
-            if csd_charts is not None
-            else mo.md("Loading CSD..."),
-            shuttle_navigation_panel,
-            shuttle_trajectory_panel
-            if shuttle_trajectory_panel is not None
-            else mo.md("No trajectory yet."),
+            step2,
+            step3,
+            navigation_section,
             shuttle_json_panel,
-        ]
+        ],
+        gap=2,
     )
 
     return (shuttle_panel,)

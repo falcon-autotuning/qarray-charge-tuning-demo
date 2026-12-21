@@ -126,10 +126,6 @@ hub-start:
 
 # TODO: Runs demo
 # TODO: Mock hub connectivity 
-# 
-# TODO: Start interactive qarray website
-#
-# TODO: Build libraries
 
 # ── Python ───────────────────────────────────────────────────────────────────
 # falcon-qarray-device embeds CPython and imports the `qarray` package, so the
@@ -217,7 +213,7 @@ test: vcpkg-bootstrap check-compose
 		done || exit 1; \
 	done
 
-GUI_SCRIPT ?= $(CURDIR)/scripts/qarray_battle_test_notebook.py
+GUI_SCRIPT ?= $(CURDIR)/scripts/qarray_interactive_notebook.py
 
 gui: venv-setup
 	@echo "Launching QArray GUI..."
