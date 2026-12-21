@@ -1,0 +1,168 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8";
+import "../validatedShuttleSequence.fal";
+
+routine MockPlungerGate(string name) -> (direction::Gate gate) {
+    connection::Connection conn = connection::Connection.NewPlungerGate(name);
+    instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+        name,
+        conn,
+        symbolUnit::SymbolUnit.Volt(),
+        "mock plunger",
+        "",
+        instrumentPort::Instrument.NewDcVoltageSource()
+    );
+    gate = direction::Gate.New(port);
+}
+
+routine MockMeterGate(string name) -> (direction::Gate gate) {
+    connection::Connection conn = connection::Connection.NewOhmic(name);
+    instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+        name,
+        conn,
+        symbolUnit::SymbolUnit.Volt(),
+        "mock meter",
+        "",
+        instrumentPort::Instrument.NewDcVoltageSource()
+    );
+    gate = direction::Gate.New(port);
+}
+
+routine PointP1(float v) -> (point::Point p) {
+    connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
+    symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
+    quantity::Quantity q = quantity::Quantity.New(v, volt);
+    map::Map<connection::Connection, quantity::Quantity> coords = map::Map.New();
+    coords.Set(p1, q);
+    p = point::Point.NewFromQuantity(coords);
+}
+
+routine LabelledTrace(
+    string name,
+    bool withPeak
+) -> (labelledMeasuredArray::LabelledMeasuredArray labelled) {
+    array::Array<float> values = array::Array.New();
+    if (withPeak) {
+        for i in 0:6 {
+            values.PushBack(0.0);
+        }
+        values.PushBack(20.0);
+        for i in 0:6 {
+            values.PushBack(0.0);
+        }
+    } else {
+        for i in 0:13 {
+            values.PushBack(0.0);
+        }
+    }
+    labelledMeasuredArray::LabelledMeasuredArray baseTrace =
+        labelledMeasuredArray::LabelledMeasuredArray.New(
+            farray::FArrayTestHelpers.NewFromFloats(values)
+        );
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arr = array::Array.New();
+    arr.PushBack(baseTrace);
+    measurementResponse::MeasurementResponse tmp =
+        measurementResponse::MeasurementResponse.New(arr);
+    string respJson = tmp.ToJSON();
+    string defaultName = baseTrace.Connection().Name();
+    string patched = strings::Replace(
+        respJson,
+        "\"value1\": \"" + defaultName + "\"",
+        "\"value1\": \"" + name + "\""
+    );
+    patched = strings::Replace(
+        patched,
+        "\"value1\":\"" + defaultName + "\"",
+        "\"value1\":\"" + name + "\""
+    );
+    measurementResponse::MeasurementResponse resp =
+        measurementResponse::MeasurementResponse.FromJSON(patched);
+    labelled = resp.Arrays().GetIndex(0);
+}
+
+// ── Mocked hardware / database boundaries ────────────────────────────────────
+
+routine ConvertToGate(string name) -> (direction::Gate gate, Err err) {
+    gate = MockPlungerGate(name);
+    err = nil;
+}
+
+routine FindMeterGate(string name) -> (direction::Gate gate, Err err) {
+    gate = MockMeterGate(name);
+    err = nil;
+}
+
+routine FindClockPort() -> (instrumentPort::InstrumentPort clockPort, Err err) {
+    clockPort = instrumentPort::InstrumentPort.NewExecutionClock();
+    err = nil;
+}
+
+routine CollectGetterPorts(
+    int timeoutMs
+) -> (
+    Array<instrumentPort::InstrumentPort> getterPorts
+) {
+    getterPorts = Array.New();
+    getterPorts.PushBack(MockMeterGate("O1").Port());
+    getterPorts.PushBack(MockMeterGate("O2").Port());
+}
+
+routine SafeVoltageChange(point::Point target, int timeoutMs) -> (bool ok) {
+    ok = true;
+}
+
+routine CurrentVoltageState() -> (point::Point p) {
+    p = PointP1(-0.2);
+}
+
+routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
+    pointPairs = Array.New();
+    direction::Gate p1 = MockPlungerGate("P1");
+    // Pair 0: before the transition (target = 0.0V)
+    pointPairs.PushBack(ShuttlingChargePair.New(p1, nil, PointP1(0.0)));
+    // Pair 1: through the transition (target = 0.75V)
+    pointPairs.PushBack(ShuttlingChargePair.New(p1, PointP1(0.75), nil));
+}
+
+routine LoadSensors() -> (Array<CoupledSensor> sensors) {
+    sensors = Array.New();
+    Array<direction::Gate> dots = Array.New();
+    dots.PushBack(MockPlungerGate("P1"));
+    sensors.PushBack(CoupledSensor.New(dots, MockMeterGate("O1")));
+    sensors.PushBack(CoupledSensor.New(dots, MockMeterGate("O2")));
+}
+
+routine RequestMeasurement(
+    MeasurementRequest req,
+    int timeoutMs
+) -> (MeasurementResponse resp) {
+    // Sweep to 0.75V is the transition step (1 blip on O1 & O2);
+    // sweep to 0.0V is the pre-transition step (0 blips on O1 & O2).
+    bool isTransitionStep = strings::Contains(req.ToJSON(), "0.75");
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
+    arrays.PushBack(LabelledTrace("O1", isTransitionStep));
+    arrays.PushBack(LabelledTrace("O2", isTransitionStep));
+    resp = measurementResponse::MeasurementResponse.New(arrays);
+}
+
+autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_full_shuttle_sequence_succeeds(TestRunner runner, TestContext t) {
+        bool success;
+        Err err;
+        success, err = ValidatedShuttleSequence(5000);
+        if (err != nil) {
+            t.ExpectStrEq("", err.Message(), "Unexpected error from ValidatedShuttleSequence");
+        }
+        t.ExpectTrue(success, "ValidatedShuttleSequence completes happy path successfully");
+        -> __end(runner, t);
+    }
+}

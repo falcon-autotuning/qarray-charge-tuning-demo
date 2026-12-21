@@ -35,6 +35,18 @@ autotuner MeasuredSensorTransitionsTests -> (int passed, int failed) {
         t.ExpectIntEq(1, decoded.TransitionsDetected(), "JSON roundtrip preserves transition count");
         -> __end(runner, t);
     }
+
+    state test_coupled_sensor_accessor_and_json_roundtrip(TestRunner runner, TestContext t) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        Array<direction::Gate> dots = Array.New();
+        dots.PushBack(MakeSensorGate("P1"));
+        CoupledSensor sensor = CoupledSensor.New(dots, o1);
+        t.ExpectStrEq("O1", sensor.Sensor().Name(), "CoupledSensor.Sensor() returns configured sensor");
+
+        CoupledSensor decoded = CoupledSensor.NewFromJSON(sensor.ToJSON());
+        t.ExpectStrEq("O1", decoded.Sensor().Name(), "CoupledSensor JSON roundtrip preserves sensor");
+        -> __end(runner, t);
+    }
 }
 
 autotuner ConfirmNoTransitionsTests -> (int passed, int failed) {

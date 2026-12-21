@@ -2,6 +2,8 @@ import (
     "../shuttleSequence/shuttleSequence.fal"
     "../blipAnalysis/blipAnalysis.fal"
     "github.com/falcon-autotuning/std-lib/falconCore/math/point@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/axes@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/instrumentInterfaces/portTransforms/portTransforms@v1.2.8"
     "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementRequest@v1.2.8"
     "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
     "github.com/falcon-autotuning/std-lib/collections/array@v1.2.8"
@@ -483,23 +485,29 @@ routine BuildMeasurementRequest(
                     domains
                 );
 
+            axes::Axes<coupledLabelledDomain::CoupledLabelledDomain> domainAxes =
+                axes::Axes.New();
+            domainAxes.PushBack(coupled);
+
+            axes::Axes<int> divisions = axes::Axes.New();
+            divisions.PushBack(numSamples);
+
+            axes::Axes<map::Map<string, bool>> increasingAxes = axes::Axes.New();
+            increasingAxes.PushBack(increasing);
+
             domain::Domain sweepDomain =
                 domain::Domain.New(
                     0.0,
                     1.0,
-                    true,
-                    true
+                    false,
+                    false
                 );
 
-            Array<portTransform::PortTransform> transforms =
-                Array.New();
-
             waveform::Waveform sweep =
-                waveform::Waveform.NewCartesianWaveform1D(
-                    numSamples,
-                    coupled,
-                    increasing,
-                    transforms,
+                waveform::Waveform.NewCartesianIdentityWaveform(
+                    divisions,
+                    domainAxes,
+                    increasingAxes,
                     sweepDomain
                 );
 
@@ -510,25 +518,19 @@ routine BuildMeasurementRequest(
 
             ports::Ports getters =
                 ports::Ports.New(getterPorts);
-            
-            // Empty for now
-            map::Map<
-                instrumentPort::InstrumentPort,
-                portTransform::PortTransform
-            > meterTransforms = map::Map.New();
 
-            domain::Domain clockDomain =
-                domain::Domain.New(
-                    0.0,
-                    1.0,
-                    true,
-                    true
-                );
+            Array<portTransform::PortTransform> rawTransforms =
+                Array.New();
+            portTransforms::PortTransforms meterTransforms =
+                portTransforms::PortTransforms.New(rawTransforms);
 
             labelledDomain::LabelledDomain timeDomain =
-                labelledDomain::LabelledDomain.FromPortAndDomain(
+                labelledDomain::LabelledDomain.FromPort(
+                    0.0,
+                    1.0,
                     clockPort,
-                    clockDomain
+                    true,
+                    true
                 );
 
             request = MeasurementRequest.New(
@@ -554,6 +556,10 @@ struct CoupledSensor{
     ) {
         coupledSensor._dots = dots;
         coupledSensor._sensor = sensor;
+    }
+
+    routine Sensor() -> (direction::Gate sensor) {
+        sensor = _sensor;
     }
 
     routine ToJSON() -> (string json) {
@@ -801,12 +807,12 @@ autotuner ValidatedShuttleSequence(
 
     state load_path_and_sensors {
         Array<ShuttlingChargePair> pointPairs = LoadShuttlingPairs();
-        if (points.IsEmpty()) {
+        if (pointPairs.IsEmpty()) {
             err = Err.New("failed to load any shuttling pairs");
             terminal;
         }
 
-        iterator::Iterator<point::Point> pathIter =
+        iterator::Iterator<ShuttlingChargePair> pathIter =
             iterator::Iterator.New(pointPairs);
 
         Array<CoupledSensor> sensors = LoadSensors();
@@ -867,7 +873,6 @@ autotuner ValidatedShuttleSequence(
             terminal;
         }
         pathIter.Increment();
-        sensorIter.Increment();
         -> sweep_through_transition(
             pathIter,
             sensorIter,
@@ -877,7 +882,6 @@ autotuner ValidatedShuttleSequence(
     state sweep_through_transition(
         iterator::Iterator<ShuttlingChargePair> pathIter,
         iterator::Iterator<CoupledSensor> sensorIter,
-        bool sensorTransition,
     ) {
         point::Point target = pathIter.Evaluate().FirstPoint();
         if (

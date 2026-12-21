@@ -1,0 +1,149 @@
+import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.8";
+import "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8";
+import "../validatedShuttleSequence.fal";
+
+routine MockPlunger(string name) -> (direction::Gate gate) {
+    connection::Connection conn = connection::Connection.NewPlungerGate(name);
+    instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
+        name,
+        conn,
+        symbolUnit::SymbolUnit.Volt(),
+        "mock plunger",
+        "",
+        instrumentPort::Instrument.NewDcVoltageSource()
+    );
+    gate = direction::Gate.New(port);
+}
+
+routine MockMeter(string name) -> (instrumentPort::InstrumentPort port) {
+    connection::Connection conn = connection::Connection.NewOhmic(name);
+    port = instrumentPort::InstrumentPort.NewKnob(
+        name,
+        conn,
+        symbolUnit::SymbolUnit.Volt(),
+        "mock meter",
+        "",
+        instrumentPort::Instrument.NewDcVoltageSource()
+    );
+}
+
+routine SingleGatePoint(string name, float v) -> (point::Point p) {
+    connection::Connection conn = connection::Connection.NewPlungerGate(name);
+    symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
+    map::Map<connection::Connection, quantity::Quantity> coords = map::Map.New();
+    coords.Set(conn, quantity::Quantity.New(v, volt));
+    p = point::Point.NewFromQuantity(coords);
+}
+
+routine TwoGatePoint(float v1, float v2) -> (point::Point p) {
+    symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
+    map::Map<connection::Connection, quantity::Quantity> coords = map::Map.New();
+    coords.Set(connection::Connection.NewPlungerGate("P1"), quantity::Quantity.New(v1, volt));
+    coords.Set(connection::Connection.NewPlungerGate("P2"), quantity::Quantity.New(v2, volt));
+    p = point::Point.NewFromQuantity(coords);
+}
+
+// ── Mocked port discovery ────────────────────────────────────────────────────
+
+routine ConvertToGate(string name) -> (direction::Gate gate, Err err) {
+    gate = MockPlunger(name);
+    err = nil;
+}
+
+routine FindClockPort() -> (instrumentPort::InstrumentPort clockPort, Err err) {
+    clockPort = instrumentPort::InstrumentPort.NewExecutionClock();
+    err = nil;
+}
+
+autotuner BuildMeasurementRequestTests -> (int passed, int failed) {
+    passed = 0; failed = 0;
+    start -> __init;
+
+    state test_valid_multi_getter_request(TestRunner runner, TestContext t) {
+        Array<instrumentPort::InstrumentPort> getters = Array.New();
+        getters.PushBack(MockMeter("O1"));
+        getters.PushBack(MockMeter("O2"));
+
+        MeasurementRequest req; Err err;
+        req, err = BuildMeasurementRequest(
+            SingleGatePoint("P1", -0.2),
+            SingleGatePoint("P1", 0.5),
+            10,
+            getters
+        );
+        t.ExpectTrue(err == nil, "Valid multi-getter request returns nil error");
+        t.ExpectTrue(req != nil, "Valid multi-getter request returns non-nil request");
+        string serialized = req.ToJSON();
+        t.ExpectTrue(strings::Contains(serialized, "O1"), "Serialized request includes getter O1");
+        t.ExpectTrue(strings::Contains(serialized, "O2"), "Serialized request includes getter O2");
+        t.ExpectTrue(strings::Contains(serialized, "P1"), "Serialized request includes swept gate P1");
+        t.ExpectTrue(strings::Contains(serialized, "0.5"), "Serialized request includes target bound 0.5");
+        -> __end(runner, t);
+    }
+
+    state test_rejects_fewer_than_two_samples(TestRunner runner, TestContext t) {
+        Array<instrumentPort::InstrumentPort> getters = Array.New();
+        getters.PushBack(MockMeter("O1"));
+
+        MeasurementRequest req; Err err;
+        req, err = BuildMeasurementRequest(
+            SingleGatePoint("P1", -0.2),
+            SingleGatePoint("P1", 0.2),
+            1,
+            getters
+        );
+        t.ExpectTrue(req == nil, "numSamples < 2 returns nil request");
+        t.ExpectStrEq("Measurement requires at least 2 samples", err.Message(), "Expected sample-count error");
+        -> __end(runner, t);
+    }
+
+    state test_rejects_empty_getters(TestRunner runner, TestContext t) {
+        Array<instrumentPort::InstrumentPort> getters = Array.New();
+
+        MeasurementRequest req; Err err;
+        req, err = BuildMeasurementRequest(
+            SingleGatePoint("P1", -0.2),
+            SingleGatePoint("P1", 0.2),
+            10,
+            getters
+        );
+        t.ExpectTrue(req == nil, "Empty getters returns nil request");
+        t.ExpectStrEq("Measurement requires at least one getter port", err.Message(), "Expected empty-getters error");
+        -> __end(runner, t);
+    }
+
+    state test_rejects_mismatched_dimensions(TestRunner runner, TestContext t) {
+        Array<instrumentPort::InstrumentPort> getters = Array.New();
+        getters.PushBack(MockMeter("O1"));
+
+        MeasurementRequest req; Err err;
+        req, err = BuildMeasurementRequest(
+            SingleGatePoint("P1", -0.2),
+            TwoGatePoint(0.2, 0.1),
+            10,
+            getters
+        );
+        t.ExpectTrue(req == nil, "Mismatched point dimensions returns nil request");
+        t.ExpectStrEq("Start and end points have different dimensions", err.Message(), "Expected dimension error");
+        -> __end(runner, t);
+    }
+
+    state test_rejects_missing_end_gate(TestRunner runner, TestContext t) {
+        Array<instrumentPort::InstrumentPort> getters = Array.New();
+        getters.PushBack(MockMeter("O1"));
+
+        MeasurementRequest req; Err err;
+        req, err = BuildMeasurementRequest(
+            SingleGatePoint("P1", -0.2),
+            SingleGatePoint("P2", 0.2),
+            10,
+            getters
+        );
+        t.ExpectTrue(req == nil, "Missing gate in end point returns nil request");
+        t.ExpectStrEq("End point is missing gate P1", err.Message(), "Expected missing-gate error");
+        -> __end(runner, t);
+    }
+}
