@@ -143,14 +143,62 @@ routine ConfirmNoTransitions(
 
 routine SensorsMatch(
     direction::Gate measured,
-    direction::Gate expected
+    direction::Gate expected,
+    config::Config cfg
 ) -> (bool match) {
-    string m = measured.Name();
-    string e = expected.Name();
-    match = (measured == expected) ||
-        (m == "O1" && e == "S1") || (m == "S1" && e == "O1") ||
-        (m == "O2" && e == "S2") || (m == "S2" && e == "O2") ||
-        (m == "O3" && e == "S3") || (m == "S3" && e == "O3");
+    match = false;
+    connection::Connection measured_conn =
+        measured.Port().PsuedoName();
+    connection::Connection expected_conn =
+        expected.Port().PsuedoName();
+
+    // Exact match.
+    if (measured.Port().Equal(expected.Port())) {
+        match = true;
+    } else {
+        connection::Connection ohmic;
+        connection::Connection plunger;
+
+        bool valid_pair = false;
+
+        // Measured is ohmic, expected is plunger.
+        if (
+            measured_conn.IsOhmic() &&
+            expected_conn.IsPlungerGate()
+        ) {
+            ohmic = measured_conn;
+            plunger = expected_conn;
+            valid_pair = true;
+        }
+
+        // Measured is plunger, expected is ohmic.
+        if (
+            measured_conn.IsPlungerGate() &&
+            expected_conn.IsOhmic()
+        ) {
+            ohmic = expected_conn;
+            plunger = measured_conn;
+            valid_pair = true;
+        }
+
+        if (valid_pair) {
+            Array<gname::Gname> gnames = cfg.GetAllGnames();
+
+            for i in 0:gnames.Length() {
+                config::Group group = cfg.SelectGroup(gnames[i]);
+
+                bool has_ohmic =
+                    group.Ohmics().Contains(ohmic);
+
+                bool has_plunger =
+                    group.PlungerGates().Contains(plunger);
+
+                if (has_ohmic && has_plunger) {
+                    match = true;
+                }
+            }
+        }
+    }
 }
 
 routine ConfirmSingleTransition(
@@ -164,12 +212,13 @@ routine ConfirmSingleTransition(
     err = nil;
 
     int observed = 0;
+    config::Config cfg = RequestConfig(5000);
 
     for i in 0:sensorTransitions.Size() {
         MeasuredSensorTransitions measured =
             sensorTransitions.GetIndex(i);
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor)) {
+        if (SensorsMatch(measured.Sensor(), expectedSensor, cfg)) {
             observed = measured.TransitionsDetected();
         }
     }
@@ -205,13 +254,14 @@ routine ConfirmTransitionPair(
 
     int transitions1 = 0;
     int transitions2 = 0;
+    config::Config cfg = RequestConfig(5000);
 
     for i in 0:sensorTransitions.Size() {
 
         MeasuredSensorTransitions measured =
             sensorTransitions.GetIndex(i);
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor1)) {
+        if (SensorsMatch(measured.Sensor(), expectedSensor1, cfg)) {
             transitions1 = measured.TransitionsDetected();
         }
 

@@ -62,14 +62,8 @@ routine PointSpecialLoadFromJSON(
                             "Failed to convert voltage for gate " + name
                         );
                     } else {
-
                         connection::Connection gate;
-                        if (strings::StartsWith(name, "S")) {
-                            gate = connection::Connection.NewScreeningGate(name);
-                        } else {
-                            gate = connection::Connection.NewPlungerGate(name);
-                        }
-
+                        gate = connection::Connection.NewPlungerGate(name);
                         coordinates.Set(gate, voltage);
                     }
                 }
@@ -706,6 +700,10 @@ autotuner Bootstrapper(
 
     // Shared configuration across states.
     JSON configJSON;
+
+    // Tracks which operation failed.
+    string errorStage = "";
+
     start -> initialize;
 
     state initialize {
@@ -722,7 +720,8 @@ autotuner Bootstrapper(
 
         if (loadErr != nil) {
             err = loadErr;
-            terminal;
+            errorStage = "LoadBootstrapConfiguration";
+            -> error_handler;
         }
 
         Array<MeasurementPoint> measurements;
@@ -733,7 +732,8 @@ autotuner Bootstrapper(
 
         if (measurementErr != nil) {
             err = measurementErr;
-            terminal;
+            errorStage = "ParseMeasurementPoints";
+            -> error_handler;
         }
 
         Array<ShuttlingChargePair> pairs;
@@ -744,7 +744,8 @@ autotuner Bootstrapper(
 
         if (buildErr != nil) {
             err = buildErr;
-            terminal;
+            errorStage = "BuildShuttlingChargePairs";
+            -> error_handler;
         }
 
         bool saved;
@@ -752,9 +753,17 @@ autotuner Bootstrapper(
 
         saved, saveErr = SaveShuttlingPairs(pairs);
 
-        if (!saved) {
+        if (!saved || saveErr != nil) {
             err = saveErr;
-            terminal;
+            errorStage = "SaveShuttlingPairs";
+
+            if (err == nil) {
+                err = Err.New(
+                    "SaveShuttlingPairs returned false"
+                );
+            }
+
+            -> error_handler;
         }
 
         -> load_sensors;
@@ -766,13 +775,13 @@ autotuner Bootstrapper(
         int dots_per_sensor;
         Err geometryErr;
 
-        // Geometry is under configJSON.device.geometry.
         n_dots, dots_per_sensor, geometryErr =
             ParseSensorGeometry(configJSON);
 
         if (geometryErr != nil) {
             err = geometryErr;
-            terminal;
+            errorStage = "ParseSensorGeometry";
+            -> error_handler;
         }
 
         Array<CoupledSensor> sensors;
@@ -785,7 +794,8 @@ autotuner Bootstrapper(
 
         if (buildErr != nil) {
             err = buildErr;
-            terminal;
+            errorStage = "BuildCoupledSensors";
+            -> error_handler;
         }
 
         bool saved;
@@ -793,9 +803,17 @@ autotuner Bootstrapper(
 
         saved, saveErr = SaveCoupledSensors(sensors);
 
-        if (!saved) {
+        if (!saved || saveErr != nil) {
             err = saveErr;
-            terminal;
+            errorStage = "SaveCoupledSensors";
+
+            if (err == nil) {
+                err = Err.New(
+                    "SaveCoupledSensors returned false"
+                );
+            }
+
+            -> error_handler;
         }
 
         -> start_shuttle_sequence;
@@ -804,6 +822,53 @@ autotuner Bootstrapper(
     state start_shuttle_sequence {
 
         success, err = ValidatedShuttleSequence(5000);
+
+        if (!success || err != nil) {
+            errorStage = "ValidatedShuttleSequence";
+
+            if (err == nil) {
+                err = Err.New(
+                    "ValidatedShuttleSequence returned false"
+                );
+            }
+
+            -> error_handler;
+        }
+
+        terminal;
+    }
+
+    state error_handler {
+
+        success = false;
+
+        // Print the failing operation.
+        Error printErr = io::Eprintln(
+            strings::Concat(
+                "[Bootstrapper] Failed at: ",
+                errorStage
+            )
+        );
+
+        // Print the actual error message.
+        if (err != nil) {
+            printErr = io::Eprintln(
+                strings::Concat(
+                    "[Bootstrapper] Error: ",
+                    err.Message()
+                )
+            );
+
+            if (err.IsFatal()) {
+                printErr = io::Eprintln(
+                    "[Bootstrapper] Fatal error"
+                );
+            }
+        } else {
+            printErr = io::Eprintln(
+                "[Bootstrapper] Unknown error"
+            );
+        }
 
         terminal;
     }

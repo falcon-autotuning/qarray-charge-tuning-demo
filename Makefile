@@ -21,7 +21,7 @@ ISS_LIB_PATH ?= $(dir $(QARRAY_PLUGIN_PATH))
 ISS_BIN ?= $(shell command -v instrument-script-server 2>/dev/null || echo /opt/falcon/bin/instrument-script-server)
 HUB_BIN ?= $(shell command -v instrument-hub 2>/dev/null || echo /opt/falcon/bin/instrument-hub)
 
-SHUTTLE_CONFIG ?= shuttle-configs/default_shuttle.json
+SHUTTLE_CONFIG ?= shuttle-configs/shuttle_configuration.json
 GUI_SCRIPT ?= $(CURDIR)/scripts/qarray_interactive_notebook.py
 
 # ── Environment Checks ───────────────────────────────────────────────────────

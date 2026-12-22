@@ -158,7 +158,7 @@ def generate_device_config(
         groups[f"group{j + 1}"] = {
             "Name": f"S{j + 1}",
             "NumDots": g_dots,
-            "ScreeningGates": f"S{j + 1}",
+            "ScreeningGates": f"G{j + 1}",
             "ReservoirGates": "",
             "PlungerGates": ";".join(p_in_group),
             "BarrierGates": "",
@@ -592,7 +592,9 @@ if __name__ == "__main__":
                 "dot_sensor_cap": float(caps["dot_sensor"]["mean"]),
                 "dot_sensor_cap_std": float(caps["dot_sensor"].get("std", 0.0)),
                 "sensor_gate_dot_cap": float(caps["sensor_gate_dot"]["mean"]),
-                "sensor_gate_dot_cap_std": float(caps["sensor_gate_dot"].get("std", 0.0)),
+                "sensor_gate_dot_cap_std": float(
+                    caps["sensor_gate_dot"].get("std", 0.0)
+                ),
                 "noise_amplitude": float(noise["mean"]),
                 "noise_amplitude_std": float(noise.get("std", 0.0)),
                 "temperature": float(phys.get("temperature", 0.1)),
@@ -617,4 +619,6 @@ if __name__ == "__main__":
             output_path=args.output,
             **gen_kwargs,
         )
-        print(f"Generated {out_file} with {gen_kwargs['n_dots']} dots (seed={gen_kwargs['seed']}).")
+        print(
+            f"Generated {out_file} with {gen_kwargs['n_dots']} dots (seed={gen_kwargs['seed']})."
+        )
