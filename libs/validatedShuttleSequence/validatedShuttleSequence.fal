@@ -956,7 +956,63 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<CoupledSensor> currentSensor =
             iterator::Iterator.New(sensors);
         // The first pair is only before the next transition
-        -> sweep_to_before_transition(pathIter, currentSensor, sensors.Size());
+        -> load_1e(pathIter, currentSensor, sensors.Size());
+    }
+
+    state load_1e(
+        iterator::Iterator<ShuttlingChargePair> pathIter,
+        iterator::Iterator<CoupledSensor> sensorIter,
+        int numSensors,
+    ) {
+        point::Point target = pathIter.Evaluate().SecondPoint();
+        if (
+            !SafeVoltageChange(
+                target,
+                timeoutMs
+            )
+        ) {
+            err = Err.New("voltage was unsafe for the device");
+            terminal;
+        }
+
+        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs, numSensors);
+
+        MeasurementRequest request;
+        Err reqErr;
+        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
+        request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
+        if (reqErr != nil) {
+            err = reqErr;
+            terminal;
+        }
+        MeasurementResponse resp =
+            RequestMeasurement(
+                request,
+                timeoutMs
+            );
+        Array<MeasuredSensorTransitions> transitions = FindBlips(resp);
+
+        bool valid;
+        Err validationErr;
+        valid, validationErr = ValidateUniqueTransitions(transitions);
+        if (!valid) {
+            err = validationErr;
+            terminal;
+        }
+        bool NoTransitions;
+        Err NoTransitionsErr;
+        direction::Gate sensor1 = sensorIter.Evaluate().Sensor();
+        OneTransition, OneTransitionErr = ConfirmSingleTransition(transitions, sensor1); 
+        if (!OneTransition) {
+            err = OneTransitionErr;
+            terminal;
+        }
+        pathIter.Increment();
+        -> sweep_to_before_transition(
+            pathIter,
+            sensorIter,
+            numSensors,
+        );
     }
 
     state sweep_to_before_transition(
@@ -1060,7 +1116,7 @@ autotuner ValidatedShuttleSequence(
             direction::Gate sensor2 = sensorIter.Look(1).Sensor();
             validTransitions, transitionErr = ConfirmTransitionPair(transitions, sensor1, sensor2);
         } else {
-            validTransitions, transitionErr = ConfirmSingleTransition(transitions, sensor1);
+            validTransitions, transitionErr = ConfirmNoTransitions(transitions);
         }
         if (!validTransitions) {
             err = transitionErr;

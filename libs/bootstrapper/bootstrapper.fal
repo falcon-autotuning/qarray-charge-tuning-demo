@@ -263,12 +263,11 @@ routine BuildShuttlingChargePairs(
         err = Err.New(
             "Cannot construct shuttling pairs from empty measurements"
         );
-    } elif ((count / 2) * 2 != count) {
+    } elif ((count / 2) * 2 == count) {
         err = Err.New(
-            "Shuttling measurements must contain an even number of points"
+            "Shuttling measurements must contain an odd number of points"
         );
     } else {
-
         MeasurementPoint first = measurements.GetIndex(0);
 
         direction::Gate initialGate;
@@ -279,57 +278,41 @@ routine BuildShuttlingChargePairs(
         if (gateErr != nil) {
             err = gateErr;
         } else {
-
-            ShuttlingChargePair initial =
-                ShuttlingChargePair.New(
-                    initialGate,
-                    nil,
-                    first.operatingPoint
-                );
+            ShuttlingChargePair initial = ShuttlingChargePair.New(
+                initialGate,
+                nil,
+                first.operatingPoint
+            );
 
             pairs.PushBack(initial);
 
             int pairCount = count / 2;
 
             for i in 0:pairCount {
-
                 if (err == nil) {
-
                     int throughIndex = 2 * i + 1;
                     int beforeIndex = throughIndex + 1;
 
-                    MeasurementPoint current =
+                    MeasurementPoint throughMeasurement =
                         measurements.GetIndex(throughIndex);
 
-                    point::Point throughPrevious =
-                        current.operatingPoint;
-
-                    point::Point beforeNext = nil;
-
-                    if (beforeIndex < count) {
-
-                        MeasurementPoint next =
-                            measurements.GetIndex(beforeIndex);
-
-                        beforeNext = next.operatingPoint;
-                    }
+                    MeasurementPoint beforeMeasurement =
+                        measurements.GetIndex(beforeIndex);
 
                     direction::Gate currentGate;
                     Err currentGateErr;
 
                     currentGate, currentGateErr =
-                        ConvertToGate(current.primary);
+                        ConvertToGate(throughMeasurement.primary);
 
                     if (currentGateErr != nil) {
                         err = currentGateErr;
                     } else {
-
-                        ShuttlingChargePair pair =
-                            ShuttlingChargePair.New(
-                                currentGate,
-                                throughPrevious,
-                                beforeNext
-                            );
+                        ShuttlingChargePair pair = ShuttlingChargePair.New(
+                            currentGate,
+                            throughMeasurement.operatingPoint,
+                            beforeMeasurement.operatingPoint
+                        );
 
                         pairs.PushBack(pair);
                     }

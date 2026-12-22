@@ -1346,15 +1346,15 @@ def _(
     set_shuttle_xy_identity,
 ):
 
-    waypoints = get_waypoints()
+    _waypoints = get_waypoints()
 
-    if waypoints:
-        idx = min(
+    if _waypoints:
+        _idx = min(
             get_slide_idx(),
-            len(waypoints) - 1,
+            len(_waypoints) - 1,
         )
 
-        waypoint = waypoints[idx]
+        waypoint = _waypoints[_idx]
 
         # Identify the active waypoint.
         #
@@ -1363,7 +1363,7 @@ def _(
 
         identity = (
             device_key,
-            idx,
+            _idx,
         )
 
         if get_shuttle_xy_identity() != identity:
@@ -1805,16 +1805,50 @@ def _(
         ]
     )
 
-    # --------------------------------------------------
-    # Step 3: Trajectory confirmation controls
-    # --------------------------------------------------
+    return (
+        shuttle_v0_controls,
+        shuttle_retune_span,
+        shuttle_v0_panel,
+    )
+
+
+@app.cell
+def _(
+    mo,
+    plunger_names,
+    get_waypoints,
+    get_slide_idx,
+):
+    _waypoints = get_waypoints()
+
+    _idx = min(
+        get_slide_idx(),
+        max(0, len(_waypoints) - 1),
+    )
+
+    saved_primary_gate = (
+        _waypoints[_idx].get("primary_gate", plunger_names[0])
+        if _waypoints
+        else plunger_names[0]
+    )
+
+    if saved_primary_gate not in plunger_names:
+        saved_primary_gate = plunger_names[0]
 
     primary_gate_selector = mo.ui.dropdown(
         options=plunger_names,
-        value=plunger_names[0],
+        value=saved_primary_gate,
         label="Primary Gate",
     )
 
+    return (primary_gate_selector,)
+
+
+@app.cell
+def _(
+    mo,
+    primary_gate_selector,
+):
     shuttle_blip_prominence = mo.ui.slider(
         0.5,
         20.0,
@@ -1833,11 +1867,7 @@ def _(
     )
 
     return (
-        primary_gate_selector,
-        shuttle_v0_controls,
-        shuttle_retune_span,
         shuttle_blip_prominence,
-        shuttle_v0_panel,
         shuttle_confirmation_controls,
     )
 
@@ -2412,9 +2442,16 @@ def _(
             for gate in all_gate_names
         }
 
-        # Save the current waypoint.
+        # --------------------------------------------------
+        # Save the current waypoint
+        # --------------------------------------------------
+
         current = updated[idx]
 
+        # Persist the selected Primary Gate.
+        current["primary_gate"] = primary_gate_selector.value
+
+        # Persist the confirmed measurement origin.
         current["point"] = dict(confirmed_v0)
 
         static_cache = current.setdefault(
