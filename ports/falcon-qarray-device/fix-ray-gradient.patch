@@ -1,0 +1,18 @@
+--- a/src/device.py
++++ b/src/device.py
+@@ -294,12 +294,10 @@
+             sensor_output, charge_states = self.model.charge_sensor_open(vg_all)
+             result["sensor_output"] = sensor_output
+             result["charge_states"] = charge_states
+-            # TODO: The sign of the gradient should depend on the slope of the charge sensor when this measurement was taken
++            # Directional derivative along the ray trajectory (arc-length step ds)
+             dz = np.gradient(sensor_output, axis=0)
+-            dz_dv = np.sum(
+-                [direction[conn] * dz / dvs[conn] for conn in vector],
+-                axis=0,
+-            )
++            ds = magnitude / max(resolution - 1, 1) if magnitude > 0 else 1.0
++            dz_dv = dz / ds
+             # print(f"The shape of dz is {dz.shape}")
+             # print(f"The shape of dvs is {[dv.shape for dv in dvs.values()]}")
+             # print(f"The shape of dz_dv is {dz_dv.shape}")
