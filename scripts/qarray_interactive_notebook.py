@@ -1973,14 +1973,9 @@ def _(
         retuned_v_curr = v_curr.copy()
 
         for sensor_index, _sensor_name in enumerate(sensor_names):
+            # V0,k is defined to be the cetner of the sensor retune
             gate_index = all_gate_names.index(_sensor_name)
-            center = float(
-                get_retune_centers().get(
-                    _sensor_name,
-                    v_curr[gate_index],
-                )
-            )
-
+            center = v_curr[gate_index]
             voltages = np.linspace(
                 center - float(shuttle_retune_span.value),
                 center + float(shuttle_retune_span.value),
@@ -2013,7 +2008,16 @@ def _(
         charts = []
         for _si, _name in enumerate(sensor_names):
             _z = (_output[:, _si] if _output.ndim == 2 else _output).reshape(res, res)
-            csd_2d_images[_name] = np.hypot(*np.gradient(_z))
+            dz_dy, dz_dx = np.gradient(
+                _z,
+                vy,
+                vx,
+            )
+
+            csd_2d_images[_name] = np.hypot(
+                dz_dx,
+                dz_dy,
+            )
             _fig = go.Figure()
             _fig.add_trace(
                 go.Heatmap(
@@ -2216,10 +2220,13 @@ def _(
         if _sensor_name not in _draft:
             continue
 
-        if _widget.widget.selection_context != _context:
-            _widget.widget.selected_voltage = float(_draft[_sensor_name])
+        target_voltage = float(_draft[_sensor_name])
 
+        if _widget.widget.selection_context != _context:
             _widget.widget.selection_context = _context
+
+        if abs(float(_widget.widget.selected_voltage) - target_voltage) > 1e-9:
+            _widget.widget.selected_voltage = target_voltage
 
 
 @app.cell
@@ -2302,22 +2309,20 @@ def _(
                         )
                         next_point = retuned_v_curr + cx * x_vec + cy * y_vec
 
-                        # Preserve tuned sensor settings.
-                        for _sensor in sensor_names:
-                            sensor_idx = all_gate_names.index(_sensor)
-
-                            next_point[sensor_idx] = retuned_v_curr[sensor_idx]
-
-                        next_wp = build_measurement_point(
+                        _next_wp = build_measurement_point(
                             next_point,
                             retuned_v_curr,
                             primary_gate_selector.value,
                             _name,
                         )
+                        _next_wp["selection"] = {
+                            "x": float(cx),
+                            "y": float(cy),
+                        }
                         if _idx + 1 < len(_wps):
-                            _wps[_idx + 1] = next_wp
+                            _wps[_idx + 1] = _next_wp
                         else:
-                            _wps.append(next_wp)
+                            _wps.append(_next_wp)
                         set_last_click((slide_idx, cx, cy))
                         set_waypoints(_wps)
                     break
@@ -2552,17 +2557,16 @@ def _(
         )
         next_point = retuned_v_curr + manual_x.value * x_vec + manual_y.value * y_vec
 
-        for sensor in sensor_names:
-            sensor_idx = all_gate_names.index(sensor)
-
-            next_point[sensor_idx] = retuned_v_curr[sensor_idx]
-
         entry = build_measurement_point(
             next_point,
             retuned_v_curr,
             primary_gate_selector.value,
             name,
         )
+        entry["selection"] = {
+            "x": float(manual_x.value),
+            "y": float(manual_y.value),
+        }
         if _idx + 1 < len(_wps):
             _wps[_idx + 1] = entry
         else:
@@ -2657,12 +2661,24 @@ def _(
     shuttle_trajectory_panel = None
     if view_mode.value == "shuttle" and retuned_v_curr is not None:
         _wps = get_waypoints()
-        p_next = _wps[slide_idx + 1]["point"] if slide_idx + 1 < len(_wps) else None
-        v_next = (
-            np.array([float(p_next.get(_g, 0)) for _g in all_gate_names])
-            if p_next
-            else None
-        )
+
+        next_idx = slide_idx + 1
+
+        selection = None
+        v_next = None
+        selected_x = None
+        selected_y = None
+
+        if next_idx < len(_wps):
+            next_wp = _wps[next_idx]
+
+            selection = next_wp.get("selection")
+
+            if selection is not None:
+                selected_x = float(selection["x"])
+                selected_y = float(selection["y"])
+
+                v_next = retuned_v_curr + selected_x * x_vec + selected_y * y_vec
         _columns = 2
         _fig = make_subplots(
             rows=len(sensor_names),
@@ -2702,16 +2718,17 @@ def _(
                 col=1,
             )
             if v_next is not None:
-                coords, _, _, _ = np.linalg.lstsq(
-                    np.column_stack([x_vec, y_vec]), v_next - retuned_v_curr, rcond=None
-                )
                 _fig.add_trace(
                     go.Scatter(
-                        x=[0, float(coords[0])],
-                        y=[0, float(coords[1])],
+                        x=[0.0, selected_x],
+                        y=[0.0, selected_y],
                         mode="lines+markers+text",
-                        text=["", f"P{slide_idx + 1}"],
-                        line=dict(color="red", width=3),
+                        text=["V0", f"P{slide_idx + 1}"],
+                        line={
+                            "color": "red",
+                            "width": 3,
+                        },
+                        marker={"size": 10},
                         showlegend=False,
                     ),
                     row=_row,
@@ -2732,11 +2749,17 @@ def _(
                 col=1,
             )
             if v_next is not None:
-                t = np.linspace(0, 1, 150)
+                t = np.linspace(0.0, 1.0, 150)
+
+                ray_x = t * selected_x
+                ray_y = t * selected_y
+
                 _sweep = (
                     retuned_v_curr[None, :]
-                    + t[:, None] * (v_next - retuned_v_curr)[None, :]
+                    + ray_x[:, None] * x_vec[None, :]
+                    + ray_y[:, None] * y_vec[None, :]
                 )
+
                 _output, _ = active_device.charge_sensor_open(carrier_sign * _sweep)
                 _sig = _output[:, _row - 1] if _output.ndim == 2 else _output
                 _grad = np.abs(np.gradient(_sig, t))
