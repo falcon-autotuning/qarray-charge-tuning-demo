@@ -71,8 +71,7 @@ fi
 
 RUN_FILE="${RUN_FILE:-$DEMO_ROOT/libs/bootstrapper/bootstrapper.fal}"
 "$PYTHON_BIN" "$DEMO_ROOT/scripts/generate_device_config.py" \
-  --n-dots "$N_DOTS" \
-  --seed "$SEED" \
+  --shuttle-config "$SHUTTLE_CONFIG_PATH" \
   --working-dir "$HUB_WORKDIR" \
   --output-dir "$SETUP_DIR"
 
@@ -146,5 +145,5 @@ echo "=========================================================="
 FALCON_LIB="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib"
 export LD_LIBRARY_PATH="$FALCON_LIB:${LD_LIBRARY_PATH:-}"
 export FALCON_LIBRARY_PATH="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/share/falcon"
-falcon-run "$RUN_FILE" --param shuttleConfigPath="$SHUTTLE_CONFIG_PATH"
+falcon-run Bootstrapper "$RUN_FILE" --param shuttleConfigPath="$SHUTTLE_CONFIG_PATH"
 echo "✅ ran successfully!"

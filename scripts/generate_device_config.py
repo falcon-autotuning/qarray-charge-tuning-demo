@@ -344,6 +344,25 @@ def generate_falcon_hardware_setup(
         )
         ch_idx += 1
 
+    # Ensure every gate in device_layout has a wiremap channel (up to QARRAY's 16 channels)
+    # and an initial-voltage-state entry so hub reports them in FALCON.STATE_RESPONSE
+    # and falcon-routine's safe_voltage_change finds every connection in state.
+    mapped = {entry["name"] for entry in wiremap}
+    for g in device_layout["wiringDC"].keys():
+        if g not in mapped and ch_idx <= 16:
+            wiremap.append(
+                {
+                    "name": g,
+                    "instrument": {
+                        "name": instrument_name,
+                        "channel_group": "source",
+                        "index": ch_idx,
+                    },
+                }
+            )
+            mapped.add(g)
+            ch_idx += 1
+
     # 3. Instrument Config for ISS (api_ref must be relative to qarray_inst.yaml)
     rel_isa_path = os.path.relpath(isa_path, Path(inst_config_path).parent)
     inst_config: dict[str, Any] = {
@@ -367,7 +386,10 @@ def generate_falcon_hardware_setup(
     hub_config: dict[str, Any] = {
         "wiremap": wiremap,
         "quantum-dot-config": device_layout_path,
-        "initial-voltage-state": [],
+        "initial-voltage-state": [
+            {"name": g, "voltage": 0.0, "unit": 0}
+            for g in device_layout["wiringDC"].keys()
+        ],
         "nats": {"host": "127.0.0.1", "port": 4222},
         "database": {
             "owner": "qarray-demo",
@@ -527,6 +549,12 @@ if __name__ == "__main__":
         help="If specified, writes full hardware setup suite (qarray_device.yaml, device_layout.yaml, hub_config.yaml) to this dir",
     )
     parser.add_argument(
+        "--shuttle-config",
+        type=str,
+        default=None,
+        help="Optional shuttle-configuration JSON file whose 'device' section overrides CLI physics flags",
+    )
+    parser.add_argument(
         "--working-dir",
         type=str,
         default=None,
@@ -534,34 +562,59 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
+    gen_kwargs: dict[str, Any] = {
+        "n_dots": args.n_dots,
+        "seed": args.seed,
+        "charging_energy": args.charging_energy,
+        "charging_energy_std": args.charging_energy_std,
+        "dot_dot_cap": args.dot_dot_cap,
+        "dot_dot_cap_std": args.dot_dot_cap_std,
+        "noise_amplitude": args.noise_amplitude,
+        "noise_amplitude_std": args.noise_amplitude_std,
+    }
+
+    if args.shuttle_config:
+        dev = json.loads(Path(args.shuttle_config).read_text())["device"]
+        phys = dev["physics"]
+        caps = phys["capacitances"]
+        sensors = dev.get("sensors", {})
+        noise = dev.get("noise", {}).get("amplitude", {"mean": 0.05, "std": 0.0})
+        gen_kwargs.update(
+            {
+                "n_dots": int(dev["geometry"]["n_dots"]),
+                "seed": dev.get("generation", {}).get("seed"),
+                "charging_energy": float(phys["charging_energy"]["mean"]),
+                "charging_energy_std": float(phys["charging_energy"].get("std", 0.0)),
+                "dot_dot_cap": float(caps["dot_dot"]["mean"]),
+                "dot_dot_cap_std": float(caps["dot_dot"].get("std", 0.0)),
+                "dot_dot_diag_cap": float(caps["dot_dot_diagonal"]["mean"]),
+                "dot_dot_diag_cap_std": float(caps["dot_dot_diagonal"].get("std", 0.0)),
+                "dot_sensor_cap": float(caps["dot_sensor"]["mean"]),
+                "dot_sensor_cap_std": float(caps["dot_sensor"].get("std", 0.0)),
+                "sensor_gate_dot_cap": float(caps["sensor_gate_dot"]["mean"]),
+                "sensor_gate_dot_cap_std": float(caps["sensor_gate_dot"].get("std", 0.0)),
+                "noise_amplitude": float(noise["mean"]),
+                "noise_amplitude_std": float(noise.get("std", 0.0)),
+                "temperature": float(phys.get("temperature", 0.1)),
+                "coulomb_peak_width": float(sensors.get("coulomb_peak_width", 0.0005)),
+                "charge_carrier": phys.get("charge_carrier", "electrons"),
+            }
+        )
+
     if args.output_dir:
         paths = write_full_hardware_setup(
-            n_dots=args.n_dots,
             output_dir=args.output_dir,
-            seed=args.seed,
-            charging_energy=args.charging_energy,
-            charging_energy_std=args.charging_energy_std,
-            dot_dot_cap=args.dot_dot_cap,
-            dot_dot_cap_std=args.dot_dot_cap_std,
-            noise_amplitude=args.noise_amplitude,
-            noise_amplitude_std=args.noise_amplitude_std,
             working_dir=args.working_dir,
+            **gen_kwargs,
         )
         print(
-            f"Generated full hardware setup suite in '{args.output_dir}' for {args.n_dots} dots (seed={args.seed}):"
+            f"Generated full hardware setup suite in '{args.output_dir}' for {gen_kwargs['n_dots']} dots (seed={gen_kwargs['seed']}):"
         )
         for k, p in paths.items():
             print(f"  - {k}: {p}")
     else:
         out_file = write_device_config(
-            n_dots=args.n_dots,
             output_path=args.output,
-            seed=args.seed,
-            charging_energy=args.charging_energy,
-            charging_energy_std=args.charging_energy_std,
-            dot_dot_cap=args.dot_dot_cap,
-            dot_dot_cap_std=args.dot_dot_cap_std,
-            noise_amplitude=args.noise_amplitude,
-            noise_amplitude_std=args.noise_amplitude_std,
+            **gen_kwargs,
         )
-        print(f"Generated {out_file} with {args.n_dots} dots (seed={args.seed}).")
+        print(f"Generated {out_file} with {gen_kwargs['n_dots']} dots (seed={gen_kwargs['seed']}).")

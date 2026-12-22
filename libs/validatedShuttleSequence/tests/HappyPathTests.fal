@@ -104,7 +104,8 @@ routine FindClockPort() -> (instrumentPort::InstrumentPort clockPort, Err err) {
 }
 
 routine CollectGetterPorts(
-    int timeoutMs
+    int timeoutMs,
+    int numSensors
 ) -> (
     Array<instrumentPort::InstrumentPort> getterPorts
 ) {

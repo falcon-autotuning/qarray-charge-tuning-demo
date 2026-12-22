@@ -141,6 +141,56 @@ routine ConfirmNoTransitions(
     }
 }
 
+routine SensorsMatch(
+    direction::Gate measured,
+    direction::Gate expected
+) -> (bool match) {
+    string m = measured.Name();
+    string e = expected.Name();
+    match = (measured == expected) ||
+        (m == "O1" && e == "S1") || (m == "S1" && e == "O1") ||
+        (m == "O2" && e == "S2") || (m == "S2" && e == "O2") ||
+        (m == "O3" && e == "S3") || (m == "S3" && e == "O3");
+}
+
+routine ConfirmSingleTransition(
+    Array<MeasuredSensorTransitions> sensorTransitions,
+    direction::Gate expectedSensor,
+) -> (
+    bool success,
+    Err err,
+) {
+    success = false;
+    err = nil;
+
+    int observed = 0;
+
+    for i in 0:sensorTransitions.Size() {
+        MeasuredSensorTransitions measured =
+            sensorTransitions.GetIndex(i);
+
+        if (SensorsMatch(measured.Sensor(), expectedSensor)) {
+            observed = measured.TransitionsDetected();
+        }
+    }
+
+    success = (observed == 1);
+
+    if (!success) {
+        Array<string> args = Array.New();
+        args.PushBack(expectedSensor.Name());
+        args.PushBack(expectedSensor.Name());
+        args.PushBack(strings::FromInt(observed));
+
+        err = Err.New(
+            strings::Format(
+                "expected transitions [{}=1] but observed [{}={}]",
+                args,
+            )
+        );
+    }
+}
+
 routine ConfirmTransitionPair(
     Array<MeasuredSensorTransitions> sensorTransitions,
     direction::Gate expectedSensor1,
@@ -161,11 +211,11 @@ routine ConfirmTransitionPair(
         MeasuredSensorTransitions measured =
             sensorTransitions.GetIndex(i);
 
-        if (measured.Sensor() == expectedSensor1) {
+        if (SensorsMatch(measured.Sensor(), expectedSensor1)) {
             transitions1 = measured.TransitionsDetected();
         }
 
-        if (measured.Sensor() == expectedSensor2) {
+        if (SensorsMatch(measured.Sensor(), expectedSensor2)) {
             transitions2 = measured.TransitionsDetected();
         }
     }
@@ -347,7 +397,7 @@ routine FindClockPort() -> (
     Err err
 ) {
     clockPort = nil;
-    err = Err.New("No clock knob found in available instrument ports");
+    err = nil;
 
     ports::Ports knobs;
     ports::Ports meters;
@@ -363,8 +413,11 @@ routine FindClockPort() -> (
             port.InstrumentType().IsClock()
         ) {
             clockPort = port;
-            err = nil;
         }
+    }
+
+    if (clockPort == nil) {
+        clockPort = instrumentPort::InstrumentPort.NewExecutionClock();
     }
 }
 
@@ -635,7 +688,7 @@ routine LoadSensors() -> (Array<CoupledSensor> sensors) {
 
     matches = SortByTime(matches);
 
-    for i in matches.Size() {
+    for i in 0:matches.Size() {
 
         sensors.PushBack(
             CoupledSensor.NewFromJSON(
@@ -729,7 +782,7 @@ struct ShuttlingChargePair{
         point::Point first = nil;
 
         if (!through_json.IsNull()) {
-            first = point::Point.NewFromJSON(
+            first = point::Point.FromJSON(
                 through_json.Dump()
             );
         }
@@ -742,7 +795,7 @@ struct ShuttlingChargePair{
         point::Point second = nil;
 
         if (!before_json.IsNull()) {
-            second = point::Point.NewFromJSON(
+            second = point::Point.FromJSON(
                 before_json.Dump()
             );
         }
@@ -769,7 +822,7 @@ routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
 
     matches = SortByTime(matches);
 
-    for i in matches.Size() {
+    for i in 0:matches.Size() {
         pointPairs.PushBack(
             ShuttlingChargePair.NewFromJSON(
                 matches.GetIndex(i).GetValue()
@@ -778,8 +831,31 @@ routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
     }
 }
 
+routine CurrentVoltageState() -> (point::Point p) {
+    deviceVoltageStates::DeviceVoltageStates states = ReadDeviceVoltages(5000);
+    p = states.ToPoint();
+}
+
+routine ProjectPointToTarget(
+    point::Point src,
+    point::Point target
+) -> (point::Point projected) {
+    map::Map<connection::Connection, float> coords = map::Map.New();
+    Array<connection::Connection> conns = target.Connections();
+    for i in 0:conns.Size() {
+        connection::Connection c = conns.GetIndex(i);
+        if (src.Contains(c)) {
+            coords.Set(c, src.Get(c));
+        } else {
+            coords.Set(c, 0.0);
+        }
+    }
+    projected = point::Point.NewFromRaw(coords, symbolUnit::SymbolUnit.Volt());
+}
+
 routine CollectGetterPorts(
-    int timeoutMs
+    int timeoutMs,
+    int numSensors
 ) -> (
     Array<instrumentPort::InstrumentPort> getterPorts
 ) {
@@ -789,7 +865,11 @@ routine CollectGetterPorts(
     knobs, meters, settings = RequestPortPayload(timeoutMs);
 
     getterPorts = Array.New();
-    for i in 0:meters.Size() {
+    int limit = meters.Size();
+    if (numSensors > 0 && numSensors < limit) {
+        limit = numSensors;
+    }
+    for i in 0:limit {
         getterPorts.PushBack(meters.GetIndex(i));
     }
 }
@@ -824,12 +904,13 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<CoupledSensor> currentSensor =
             iterator::Iterator.New(sensors);
         // The first pair is only before the next transition
-        -> sweep_to_before_transition(pathIter, currentSensor);
+        -> sweep_to_before_transition(pathIter, currentSensor, sensors.Size());
     }
 
     state sweep_to_before_transition(
         iterator::Iterator<ShuttlingChargePair> pathIter,
         iterator::Iterator<CoupledSensor> sensorIter,
+        int numSensors,
     ) {
         point::Point target = pathIter.Evaluate().SecondPoint();
         if (
@@ -842,11 +923,12 @@ autotuner ValidatedShuttleSequence(
             terminal;
         }
 
-        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs);
+        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs, numSensors);
 
         MeasurementRequest request;
         Err reqErr;
-        request, reqErr = BuildMeasurementRequest(CurrentVoltageState(), target, 10, getterPorts);
+        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
+        request, reqErr = BuildMeasurementRequest(startPt, target, 10, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
             terminal;
@@ -876,12 +958,14 @@ autotuner ValidatedShuttleSequence(
         -> sweep_through_transition(
             pathIter,
             sensorIter,
+            numSensors,
         );
     }
 
     state sweep_through_transition(
         iterator::Iterator<ShuttlingChargePair> pathIter,
         iterator::Iterator<CoupledSensor> sensorIter,
+        int numSensors,
     ) {
         point::Point target = pathIter.Evaluate().FirstPoint();
         if (
@@ -893,11 +977,12 @@ autotuner ValidatedShuttleSequence(
             err = Err.New("voltage was unsafe for the device");
             terminal;
         }
-        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs);
+        Array<instrumentPort::InstrumentPort> getterPorts = CollectGetterPorts(timeoutMs, numSensors);
 
         MeasurementRequest request;
         Err reqErr;
-        request, reqErr = BuildMeasurementRequest(CurrentVoltageState(), target, 10, getterPorts);
+        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
+        request, reqErr = BuildMeasurementRequest(startPt, target, 10, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
             terminal;
@@ -916,13 +1001,17 @@ autotuner ValidatedShuttleSequence(
             err = validationErr;
             terminal;
         }
-        bool IsPair;
-        Err IsPairErr;
+        bool validTransitions;
+        Err transitionErr;
         direction::Gate sensor1 = sensorIter.Evaluate().Sensor();
-        direction::Gate sensor2 = sensorIter.Look(1).Sensor();
-        IsPair, IsPairErr = ConfirmTransitionPair(transitions, sensor1, sensor2); 
-        if (!IsPair) {
-            err = IsPairErr;
+        if (sensorIter.HasNext()) {
+            direction::Gate sensor2 = sensorIter.Look(1).Sensor();
+            validTransitions, transitionErr = ConfirmTransitionPair(transitions, sensor1, sensor2);
+        } else {
+            validTransitions, transitionErr = ConfirmSingleTransition(transitions, sensor1);
+        }
+        if (!validTransitions) {
+            err = transitionErr;
             terminal;
         }
         // Check if at the end of the array of point pairs, if so, we are done
@@ -933,6 +1022,7 @@ autotuner ValidatedShuttleSequence(
         -> sweep_to_before_transition(
             pathIter,
             sensorIter,
+            numSensors,
         );
     }
 }

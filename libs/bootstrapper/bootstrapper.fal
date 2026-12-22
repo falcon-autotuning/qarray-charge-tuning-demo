@@ -63,8 +63,12 @@ routine PointSpecialLoadFromJSON(
                         );
                     } else {
 
-                        connection::Connection gate =
-                            connection::Connection.NewPlungerGate(name);
+                        connection::Connection gate;
+                        if (strings::StartsWith(name, "S")) {
+                            gate = connection::Connection.NewScreeningGate(name);
+                        } else {
+                            gate = connection::Connection.NewPlungerGate(name);
+                        }
 
                         coordinates.Set(gate, voltage);
                     }
