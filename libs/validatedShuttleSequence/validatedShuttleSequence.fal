@@ -184,7 +184,7 @@ routine SensorsMatch(
         if (valid_pair) {
             Array<gname::Gname> gnames = cfg.GetAllGnames();
 
-            for i in 0:gnames.Length() {
+            for i in 0:gnames.Size() {
                 config::Group group = cfg.SelectGroup(gnames[i]);
 
                 bool has_ohmic =
@@ -1012,6 +1012,7 @@ autotuner ValidatedShuttleSequence(
             pathIter,
             sensorIter,
             numSensors,
+            target,
         );
     }
 
@@ -1019,8 +1020,9 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<ShuttlingChargePair> pathIter,
         iterator::Iterator<CoupledSensor> sensorIter,
         int numSensors,
+        point::Point prevPoint,
     ) {
-        point::Point target = pathIter.Evaluate().SecondPoint();
+        point::Point target = pathIter.Evaluate().FirstPoint();
         if (
             !SafeVoltageChange(
                 target,
@@ -1035,7 +1037,7 @@ autotuner ValidatedShuttleSequence(
 
         MeasurementRequest request;
         Err reqErr;
-        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
+        point::Point startPt = ProjectPointToTarget(prevPoint, target);
         request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
@@ -1062,11 +1064,11 @@ autotuner ValidatedShuttleSequence(
             err = NoTransitionsErr;
             terminal;
         }
-        pathIter.Increment();
         -> sweep_through_transition(
             pathIter,
             sensorIter,
             numSensors,
+            target,
         );
     }
 
@@ -1074,8 +1076,9 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<ShuttlingChargePair> pathIter,
         iterator::Iterator<CoupledSensor> sensorIter,
         int numSensors,
+        point::Point prevPoint,
     ) {
-        point::Point target = pathIter.Evaluate().FirstPoint();
+        point::Point target = pathIter.Evaluate().SecondPoint();
         if (
             !SafeVoltageChange(
                 target,
@@ -1089,7 +1092,7 @@ autotuner ValidatedShuttleSequence(
 
         MeasurementRequest request;
         Err reqErr;
-        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
+        point::Point startPt = ProjectPointToTarget(prevPoint, target);
         request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
@@ -1116,7 +1119,7 @@ autotuner ValidatedShuttleSequence(
             direction::Gate sensor2 = sensorIter.Look(1).Sensor();
             validTransitions, transitionErr = ConfirmTransitionPair(transitions, sensor1, sensor2);
         } else {
-            validTransitions, transitionErr = ConfirmNoTransitions(transitions);
+            validTransitions, transitionErr = ConfirmSingleTransition(transitions, sensor1);
         }
         if (!validTransitions) {
             err = transitionErr;
@@ -1127,10 +1130,12 @@ autotuner ValidatedShuttleSequence(
             success = true;
             terminal;
         }
+        pathIter.Increment();
         -> sweep_to_before_transition(
             pathIter,
             sensorIter,
             numSensors,
+            target,
         );
     }
 }

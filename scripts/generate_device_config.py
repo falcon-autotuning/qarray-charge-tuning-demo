@@ -263,10 +263,10 @@ def generate_falcon_hardware_setup(
     gate_names = qarray_cfg["gate_names"]
     plunger_names = [g for g in gate_names if g.startswith("P")]
     sensor_names = [g for g in gate_names if g.startswith("S")]
-    # falcon-core GateGeometryArray1D requires 2 screening gates, 2 reservoir gates, and 2 ohmics per group
-    layout_sensors = list(sensor_names)
-    if len(layout_sensors) < 2:
-        layout_sensors.append(f"S{len(layout_sensors) + 1}")
+    # falcon-core GateGeometryArray1D requires 2 screening gates, 2 reservoir gates, and 2 ohmics per group.
+    # Keep charge-sensor plungers (S1, S2, ...) distinct from lateral screening gates (SC1, SC2).
+    screening_names = ["SC1", "SC2"]
+    all_plunger_names = list(plunger_names) + list(sensor_names)
     reservoir_names = ["R1", "R2"]
     ohmic_names = ["O1", "O2"]
     barrier_names: list[str] = []
@@ -286,22 +286,39 @@ def generate_falcon_hardware_setup(
         layout_groups[g_key] = {
             "Name": "I_O1",
             "NumDots": g_val["NumDots"],
-            "ScreeningGates": ";".join(layout_sensors[:2]),
+            "ScreeningGates": ";".join(screening_names),
             "ReservoirGates": ";".join(reservoir_names),
             "PlungerGates": g_val["PlungerGates"],
             "BarrierGates": ";".join(b_list),
             "Order": order_str,
         }
 
+    # Add a 1-dot charge-sensor group per sensor plunger (S1, S2, ...) so each
+    # sensor is modeled as a plunger gate paired with its readout ohmic (O1, O2, ...),
+    # distinct from lateral screening gates (SC1, SC2).
+    for idx, s_name in enumerate(sensor_names, start=1):
+        sb1 = f"B{len(barrier_names) + 1}"
+        sb2 = f"B{len(barrier_names) + 2}"
+        barrier_names.extend([sb1, sb2])
+        layout_groups[f"sensor{idx}"] = {
+            "Name": f"I_O{idx}",
+            "NumDots": 1,
+            "ScreeningGates": ";".join(screening_names),
+            "ReservoirGates": ";".join(reservoir_names),
+            "PlungerGates": s_name,
+            "BarrierGates": f"{sb1};{sb2}",
+            "Order": f"O1;R1;{sb1};{s_name};{sb2};R2;O2",
+        }
+
     # 1. Physics Device Layout for Hub
     all_conns = list(
         dict.fromkeys(
-            gate_names + layout_sensors + barrier_names + reservoir_names + ohmic_names
+            gate_names + screening_names + barrier_names + reservoir_names + ohmic_names
         )
     )
     device_layout: dict[str, Any] = {
-        "ScreeningGates": ";".join(layout_sensors),
-        "PlungerGates": ";".join(plunger_names),
+        "ScreeningGates": ";".join(screening_names),
+        "PlungerGates": ";".join(all_plunger_names),
         "Ohmics": ";".join(ohmic_names),
         "BarrierGates": ";".join(barrier_names),
         "ReservoirGates": ";".join(reservoir_names),

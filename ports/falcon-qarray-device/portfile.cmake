@@ -71,6 +71,7 @@ vcpkg_from_github(
     SHA512 b97904669202f857744569a397708d2cc9c26f11625bb74f1bbb380a45dce600f760a73f0a65d521243b0d38fa155465043def79b59f3eb11be95bb3f71533fc
     PATCHES
         accumulation-mode.patch
+        fix-ray-gradient.patch
 )
 
 vcpkg_cmake_configure(

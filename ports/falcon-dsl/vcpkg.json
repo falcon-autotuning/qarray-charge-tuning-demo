@@ -32,6 +32,9 @@
     },
     {
       "name": "openssl"
+    },
+    {
+      "name": "boost-container-hash"
     }
   ]
 }
