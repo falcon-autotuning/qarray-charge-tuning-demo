@@ -127,8 +127,8 @@ routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
     direction::Gate p1 = MockPlungerGate("P1");
     // Pair 0: before the transition (target = 0.0V)
     pointPairs.PushBack(ShuttlingChargePair.New(p1, nil, PointP1(0.0)));
-    // Pair 1: through the transition (target = 0.75V)
-    pointPairs.PushBack(ShuttlingChargePair.New(p1, PointP1(0.75), nil));
+    // Pair 1: through the transition (target = 0.875V)
+    pointPairs.PushBack(ShuttlingChargePair.New(p1, PointP1(0.875), nil));
 }
 
 routine LoadSensors() -> (Array<CoupledSensor> sensors) {
@@ -143,9 +143,9 @@ routine RequestMeasurement(
     MeasurementRequest req,
     int timeoutMs
 ) -> (MeasurementResponse resp) {
-    // Sweep to 0.75V is the transition step (1 blip on O1 & O2);
+    // Sweep to 0.875V is the transition step (1 blip on O1 & O2);
     // sweep to 0.0V is the pre-transition step (0 blips on O1 & O2).
-    bool isTransitionStep = strings::Contains(req.ToJSON(), "0.75");
+    bool isTransitionStep = strings::Contains(req.ToJSON(), "0.875");
     array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
     arrays.PushBack(LabelledTrace("O1", isTransitionStep));
     arrays.PushBack(LabelledTrace("O2", isTransitionStep));

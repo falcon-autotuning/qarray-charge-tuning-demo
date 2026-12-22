@@ -329,7 +329,7 @@ routine FindBlips(
     Array<MeasuredSensorTransitions> sensorTransitions
 ) {
     sensorTransitions = Array.New();
-    float thresholdSigma = 2.5;
+    float thresholdSigma = 5.0;
 
     Array<labelledMeasuredArray::LabelledMeasuredArray> traces = resp.Arrays();
 
@@ -865,12 +865,14 @@ routine CollectGetterPorts(
     knobs, meters, settings = RequestPortPayload(timeoutMs);
 
     getterPorts = Array.New();
-    int limit = meters.Size();
-    if (numSensors > 0 && numSensors < limit) {
-        limit = numSensors;
-    }
-    for i in 0:limit {
-        getterPorts.PushBack(meters.GetIndex(i));
+    for i in 0:meters.Size() {
+        instrumentPort::InstrumentPort port = meters.GetIndex(i);
+        if (
+            port.PsuedoName().IsOhmic() &&
+            (numSensors <= 0 || getterPorts.Size() < numSensors)
+        ) {
+            getterPorts.PushBack(port);
+        }
     }
 }
 
@@ -928,7 +930,7 @@ autotuner ValidatedShuttleSequence(
         MeasurementRequest request;
         Err reqErr;
         point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
-        request, reqErr = BuildMeasurementRequest(startPt, target, 10, getterPorts);
+        request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
             terminal;
@@ -982,7 +984,7 @@ autotuner ValidatedShuttleSequence(
         MeasurementRequest request;
         Err reqErr;
         point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
-        request, reqErr = BuildMeasurementRequest(startPt, target, 10, getterPorts);
+        request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
         if (reqErr != nil) {
             err = reqErr;
             terminal;

@@ -48,18 +48,47 @@ std::vector<int> detect_blip_peaks(const std::vector<double> &signal,
     abs_signal[i] = std::abs(signal[i]);
   }
 
-  double sum = 0.0;
-  for (double val : abs_signal) {
-    sum += val;
-  }
-  double mean = sum / n;
+  // Robust baseline & noise estimate via median / MAD so large real peaks
+  // do not inflate their own threshold. Fall back to mean / stddev when MAD
+  // is zero (e.g. sparse spikes on an exact flat-zero synthetic baseline).
+  auto median_of = [](std::vector<double> vals) -> double {
+    const size_t m = vals.size();
+    const size_t mid = m / 2;
+    std::nth_element(vals.begin(), vals.begin() + mid, vals.end());
+    double hi = vals[mid];
+    if (m % 2 == 1) {
+      return hi;
+    }
+    std::nth_element(vals.begin(), vals.begin() + mid - 1, vals.end());
+    return 0.5 * (vals[mid - 1] + hi);
+  };
 
-  double sq_sum = 0.0;
-  for (double val : abs_signal) {
-    sq_sum += (val - mean) * (val - mean);
+  double median = median_of(abs_signal);
+  std::vector<double> abs_dev(n);
+  for (int i = 0; i < n; ++i) {
+    abs_dev[i] = std::abs(abs_signal[i] - median);
   }
-  double stddev = std::sqrt(sq_sum / n);
-  double threshold = mean + (threshold_sigma * stddev);
+  double mad = median_of(abs_dev);
+
+  double threshold = 0.0;
+  if (mad > 0.0) {
+    const double robust_sigma = 1.4826 * mad;
+    threshold = median + (threshold_sigma * robust_sigma);
+  } else {
+    double sum = 0.0;
+    for (double val : abs_signal) {
+      sum += val;
+    }
+    double mean = sum / n;
+
+    double sq_sum = 0.0;
+    for (double val : abs_signal) {
+      sq_sum += (val - mean) * (val - mean);
+    }
+    double stddev = std::sqrt(sq_sum / n);
+    double effective_sigma = std::min(threshold_sigma, 2.5);
+    threshold = mean + (effective_sigma * stddev);
+  }
 
   std::vector<int> peaks;
   int i = 1;

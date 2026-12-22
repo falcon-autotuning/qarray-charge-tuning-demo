@@ -1,0 +1,11 @@
+--- a/plugin/plugin.cpp
++++ b/plugin/plugin.cpp
+@@ -122,7 +122,7 @@
+ 
+     g_plugin_state.config_path = cfg_path;
+     QARRAY_LOG_INFO("Initializing QArray device with config '%s'...", cfg_path.c_str());
+-    g_plugin_state.device = std::make_unique<falcon::qarray::Device>(cfg_path);
++    g_plugin_state.device = std::make_unique<falcon::qarray::Device>(cfg_path, /*accumulation_mode=*/true);
+     g_plugin_state.gate_names = g_plugin_state.device->gate_names();
+     g_plugin_state.scan_history.clear();
+     g_plugin_state.cached_scan = {};

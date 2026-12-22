@@ -226,4 +226,24 @@ autotuner ValidateUniqueTransitionsTests -> (int passed, int failed) {
         );
         -> __end(runner, t);
     }
+
+    state test_single_transition_ohmic_matches_sensor_gate(TestRunner runner, TestContext t) {
+        Array<MeasuredSensorTransitions> list = Array.New();
+        list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
+        connection::Connection s1Conn = connection::Connection.NewScreeningGate("S1");
+        instrumentPort::InstrumentPort s1Port = instrumentPort::InstrumentPort.NewKnob(
+            "S1",
+            s1Conn,
+            symbolUnit::SymbolUnit.Volt(),
+            "sensor gate",
+            "",
+            instrumentPort::Instrument.NewDcVoltageSource()
+        );
+        direction::Gate s1 = direction::Gate.New(s1Port);
+        bool ok; Err err;
+        ok, err = ConfirmSingleTransition(list, s1);
+        t.ExpectTrue(ok, "O1=1 satisfies ConfirmSingleTransition for S1");
+        t.ExpectTrue(err == nil, "Matching single transition has nil error");
+        -> __end(runner, t);
+    }
 }
