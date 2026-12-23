@@ -446,6 +446,7 @@ def _(
     get_regen_revision,
     json,
     np,
+    copy,
     regen_btn,
     to_device_schema,
 ):
@@ -468,7 +469,17 @@ def _(
     # --------------------------------------------------
 
     if _imported is not None:
-        active_device_config = _imported["config"]
+        active_device_config = copy.deepcopy(_imported["config"])
+
+        c = config_controls.value
+
+        phys = active_device_config.setdefault("physical_parameters", {})
+
+        stds = phys.setdefault("stds", {})
+
+        phys["noise_amplitude"] = float(c["noise_mean"])
+
+        stds["noise_amplitude_std"] = float(c["noise_std"])
 
         active_device_schema = _imported.get("schema")
 
@@ -502,6 +513,17 @@ def _(
 
     if active_device_schema is None:
         active_device_schema = to_device_schema(active_device_config)
+
+    else:
+        active_device_schema = copy.deepcopy(active_device_schema)
+
+        active_device_schema.setdefault(
+            "noise",
+            {},
+        )["amplitude"] = {
+            "mean": float(c["noise_mean"]),
+            "std": float(c["noise_std"]),
+        }
 
     # --------------------------------------------------
     # Device dimensions and gate names
@@ -611,9 +633,38 @@ def _(
     # --------------------------------------------------
     # Device identity
     # --------------------------------------------------
+    #
+    # The device key represents the physical system,
+    # NOT the measurement noise.
+    #
+    # Changing noise must not reset:
+    #
+    # - Waypoints
+    # - Measurement origin
+    # - Virtual-gate matrices
+    # - Selected slide
+    # - Sensor tuning
+    #
+    # The active_device itself still updates whenever
+    # the noise controls change.
+    # --------------------------------------------------
+
+    identity_config = copy.deepcopy(active_device_config)
+
+    physical = identity_config.get(
+        "physical_parameters",
+        {},
+    )
+
+    # Noise amplitude is a measurement parameter.
+    physical.pop("noise_amplitude", None)
+
+    stds = physical.get("stds", {})
+
+    stds.pop("noise_amplitude_std", None)
 
     device_key = json.dumps(
-        active_device_config,
+        identity_config,
         sort_keys=True,
     )
 

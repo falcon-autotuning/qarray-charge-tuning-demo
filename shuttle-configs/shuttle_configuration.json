@@ -41,7 +41,7 @@
     },
     "noise": {
       "amplitude": {
-        "mean": 0.05,
+        "mean": 0.01,
         "std": 0.0
       }
     },
