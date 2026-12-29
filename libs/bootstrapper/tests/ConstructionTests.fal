@@ -23,41 +23,179 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
 
     state test_empty_measurements(TestRunner runner, TestContext t) {
         Array<MeasurementPoint> points = Array.New();
-        Array<ShuttlingChargePair> pairs; Err err;
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
         pairs, err = BuildShuttlingChargePairs(points);
-        Error e = t.ExpectStrEq("Cannot construct shuttling pairs from empty measurements", err.Message(), "Empty input rejected");
+
+        t.ExpectTrue(err != nil, "Empty measurements return an error");
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Cannot construct shuttling pairs from empty measurements",
+                err.Message(),
+                "Empty input rejected"
+            );
+        }
+
         -> __end(runner, t);
     }
 
-    state test_odd_measurements(TestRunner runner, TestContext t) {
+    state test_even_measurements(TestRunner runner, TestContext t) {
         Array<MeasurementPoint> points = Array.New();
+
         point::Point p = nil;
+
         points.PushBack(MeasurementPoint.New("P1", p));
-        Array<ShuttlingChargePair> pairs; Err err;
+        points.PushBack(MeasurementPoint.New("P2", p));
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
         pairs, err = BuildShuttlingChargePairs(points);
-        Error e = t.ExpectStrEq("Shuttling measurements must contain an even number of points", err.Message(), "Odd count rejected");
+
+        t.ExpectTrue(
+            err != nil,
+            "Even number of measurement points must fail"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Shuttling measurements must contain an odd number of points",
+                err.Message(),
+                "Even count rejected"
+            );
+        }
+
         -> __end(runner, t);
     }
 
     state test_missing_initial_gate(TestRunner runner, TestContext t) {
         Array<MeasurementPoint> points = Array.New();
+
         point::Point p = nil;
-        points.PushBack(MeasurementPoint.New("MISSING", p));
-        points.PushBack(MeasurementPoint.New("P2", p));
-        Array<ShuttlingChargePair> pairs; Err err;
+
+        points.PushBack(
+            MeasurementPoint.New("MISSING", p)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
         pairs, err = BuildShuttlingChargePairs(points);
-        Error e = t.ExpectStrEq("Missing mock gate MISSING", err.Message(), "Initial resolution error propagated");
+
+        t.ExpectTrue(
+            err != nil,
+            "Missing initial gate must return an error"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Missing mock gate MISSING",
+                err.Message(),
+                "Initial resolution error propagated"
+            );
+        }
+
         -> __end(runner, t);
     }
 
     state test_missing_later_gate(TestRunner runner, TestContext t) {
         Array<MeasurementPoint> points = Array.New();
+
         point::Point p = nil;
-        points.PushBack(MeasurementPoint.New("P1", p));
-        points.PushBack(MeasurementPoint.New("MISSING", p));
-        Array<ShuttlingChargePair> pairs; Err err;
+
+        points.PushBack(
+            MeasurementPoint.New("P1", p)
+        );
+
+        points.PushBack(
+            MeasurementPoint.New("MISSING", p)
+        );
+
+        points.PushBack(
+            MeasurementPoint.New("P2", p)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
         pairs, err = BuildShuttlingChargePairs(points);
-        Error e = t.ExpectStrEq("Missing mock gate MISSING", err.Message(), "Later resolution error propagated");
+
+        t.ExpectTrue(
+            err != nil,
+            "Missing later gate must return an error"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Missing mock gate MISSING",
+                err.Message(),
+                "Later resolution error propagated"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+    state test_three_measurements_construct_two_pairs(
+        TestRunner runner,
+        TestContext t
+    ) {
+        Array<MeasurementPoint> points = Array.New();
+
+        point::Point p = nil;
+
+        points.PushBack(
+            MeasurementPoint.New("P1", p)
+        );
+
+        points.PushBack(
+            MeasurementPoint.New("P2", p)
+        );
+
+        points.PushBack(
+            MeasurementPoint.New("P3", p)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
+        pairs, err = BuildShuttlingChargePairs(points);
+
+        t.ExpectTrue(
+            err == nil,
+            "Three measurement points construct successfully"
+        );
+
+        t.ExpectIntEq(
+            2,
+            pairs.Size(),
+            "Three measurement points produce two shuttling pairs"
+        );
+
+        if (pairs.Size() == 2) {
+            ShuttlingChargePair first = pairs.GetIndex(0);
+            ShuttlingChargePair second = pairs.GetIndex(1);
+
+            t.ExpectStrEq(
+                "P1",
+                first.Primary().Name(),
+                "First pair uses initial primary gate"
+            );
+
+            t.ExpectStrEq(
+                "P2",
+                second.Primary().Name(),
+                "Second pair uses the through-point primary gate"
+            );
+
+            t.ExpectTrue(
+                first.FirstPoint() == nil,
+                "Initial pair has nil first point"
+            );
+        }
+
         -> __end(runner, t);
     }
 }
