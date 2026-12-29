@@ -49,19 +49,24 @@ routine PointP1(float v) -> (point::Point p) {
 
 routine LabelledTrace(
     string name,
-    bool withPeak
+    bool withPeak,
+    bool isShort
 ) -> (labelledMeasuredArray::LabelledMeasuredArray labelled) {
     array::Array<float> values = array::Array.New();
+    float peakHeight = 20.0;
+    if (isShort) {
+        peakHeight = 4.0;
+    }
     if (withPeak) {
-        for i in 0:6 {
+        for i in 0:49 {
             values.PushBack(0.0);
         }
-        values.PushBack(20.0);
-        for i in 0:6 {
+        values.PushBack(peakHeight);
+        for i in 0:50 {
             values.PushBack(0.0);
         }
     } else {
-        for i in 0:13 {
+        for i in 0:100 {
             values.PushBack(0.0);
         }
     }
@@ -175,6 +180,25 @@ routine CleanupSim() -> () {
     Direction.Remove(Path.New("tmp/HappyPathValidatedShuttleSequence.json"));
 }
 
+routine BuildSimulatedResponse(
+    Array<direction::Gate> activeMeters,
+    bool isShort
+) -> (measurementResponse::MeasurementResponse resp) {
+    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
+    Array<CoupledSensor> sensors = LoadSensors();
+    for i in 0:sensors.Size() {
+        string meterName = sensors.GetIndex(i).Sensor().Name();
+        bool hasBlip = false;
+        for j in 0:activeMeters.Size() {
+            if (activeMeters.GetIndex(j).Name() == meterName) {
+                hasBlip = true;
+            }
+        }
+        arrays.PushBack(LabelledTrace(meterName, hasBlip, isShort));
+    }
+    resp = measurementResponse::MeasurementResponse.New(arrays);
+}
+
 routine RequestMeasurement(
     MeasurementRequest req,
     int timeoutMs
@@ -187,10 +211,12 @@ routine RequestMeasurement(
     // Sweep to 0.875V is the transition step (1 blip on O1 & O2);
     // sweep to 0.0V is the pre-transition step (0 blips on O1 & O2).
     bool isTransitionStep = strings::Contains(req.ToJSON(), "0.875");
-    array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
-    arrays.PushBack(LabelledTrace("O1", isTransitionStep));
-    arrays.PushBack(LabelledTrace("O2", isTransitionStep));
-    resp = measurementResponse::MeasurementResponse.New(arrays);
+    Array<direction::Gate> activeMeters = Array.New();
+    if (isTransitionStep) {
+        activeMeters.PushBack(MockMeterGate("O1"));
+        activeMeters.PushBack(MockMeterGate("O2"));
+    }
+    resp = BuildSimulatedResponse(activeMeters, false);
 }
 
 autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
