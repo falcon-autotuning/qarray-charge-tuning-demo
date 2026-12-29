@@ -749,7 +749,6 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
         // Construct device gates.
         direction::Gate p1 = MockPlungerGate("P1");
         direction::Gate o1 = MockMeterGate("O1");
-        direction::Gate o2 = MockMeterGate("O2");
 
         // Define sensor couplings.
         Array<direction::Gate> dots = Array.New();
@@ -759,10 +758,6 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
 
         sensors.PushBack(
             CoupledSensor.New(dots, o1)
-        );
-
-        sensors.PushBack(
-            CoupledSensor.New(dots, o2)
         );
 
         // Define the initial voltage state.
