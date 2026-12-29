@@ -1,15 +1,439 @@
-import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.8";
-import "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8";
-import "../validatedShuttleSequence.fal";
+import (
+    "github.com/falcon-autotuning/std-lib/testing@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/generic/farray@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeasuredArray@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/deviceStructures/connection@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/physics/units/symbolUnit@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem/path.fal@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem/file.fal@v1.2.8"
+    "github.com/falcon-autotuning/std-lib/filesystem/directory.fal@v1.2.8"
+    "../validatedShuttleSequence.fal"
+)
+
+routine SimStatePath() -> (Path path) {
+    path = Path.New(
+        "tmp/HappyPathValidatedShuttleSequence.json"
+    );
+}
+
+struct BlipConfiguration {
+    bool isShort;
+    Array<direction::Gate> activeMeters;
+
+    routine New(
+        bool IsShort,
+        Array<direction::Gate> Meters
+    ) -> (BlipConfiguration bc) {
+        bc.isShort = IsShort;
+        bc.activeMeters = Meters;
+    }
+
+    routine ToJSON() -> (JSON json) {
+        json = JSON.NewObject();
+        json.Set("isShort", JSON.NewBool(this.isShort));
+
+        JSON meters = JSON.NewArray();
+
+        for i in 0:this.activeMeters.Size() {
+            direction::Gate gate = this.activeMeters[i];
+            string gateString = gate.ToJSON();
+
+            JSON gateJSON;
+            Err err;
+            gateJSON, err = JSON.Parse(gateString);
+
+            if (err != nil) {
+                log::Err(
+                    "BlipConfiguration.ToJSON: failed to serialize gate "
+                    + gate.Name()
+                );
+            } else {
+                meters.PushBack(gateJSON);
+            }
+        }
+
+        json.Set("activeMeters", meters);
+    }
+
+    routine FromJSON(
+        JSON json
+    ) -> (BlipConfiguration bc) {
+        bool isShort = false;
+        Array<direction::Gate> meters = Array.New();
+
+        JSON shortJSON;
+        Err err;
+        shortJSON, err = json.Get("isShort");
+
+        if (err != nil) {
+            log::Err("BlipConfiguration.FromJSON: missing isShort");
+        } else {
+            isShort, err = shortJSON.AsBool();
+
+            if (err != nil) {
+                log::Err(
+                    "BlipConfiguration.FromJSON: isShort must be a bool"
+                );
+            }
+        }
+
+        JSON metersJSON;
+        metersJSON, err = json.Get("activeMeters");
+
+        if (err != nil) {
+            log::Err("BlipConfiguration.FromJSON: missing activeMeters");
+        } else {
+            if (!metersJSON.IsArray()) {
+                log::Err(
+                    "BlipConfiguration.FromJSON: activeMeters must be an array"
+                );
+            } else {
+                for i in 0:metersJSON.Size() {
+                    JSON gateJSON;
+                    gateJSON, err = metersJSON.GetIndex(i);
+
+                    if (err != nil) {
+                        log::Err(
+                            "BlipConfiguration.FromJSON: invalid gate entry"
+                        );
+                    } else {
+                        string gateString = gateJSON.Dump();
+
+                        direction::Gate gate =
+                            direction::Gate.NewFromJSON(gateString);
+
+                        meters.PushBack(gate);
+                    }
+                }
+            }
+        }
+
+        bc = BlipConfiguration.New(isShort, meters);
+    }
+}
+
+struct BlipStateInstance {
+    int count;
+    string configPath;
+
+    Array<CoupledSensor> sensors;
+    Array<BlipConfiguration> blips;
+
+    point::Point initialVoltageState;
+    Array<ShuttlingChargePair> shuttlingPairs;
+
+    routine New(
+        int Count,
+        string ConfigPath,
+        Array<CoupledSensor> Sensors,
+        Array<BlipConfiguration> Blips,
+        point::Point InitialVoltageState,
+        Array<ShuttlingChargePair> ShuttlingPairs
+    ) -> (BlipStateInstance inst) {
+        inst.count = Count;
+        inst.configPath = ConfigPath;
+        inst.sensors = Sensors;
+        inst.blips = Blips;
+
+        inst.initialVoltageState = InitialVoltageState;
+        inst.shuttlingPairs = ShuttlingPairs;
+    }
+
+    routine ToJSON() -> (JSON json) {
+        json = JSON.NewObject();
+
+        json.Set("count", JSON.NewInt(this.count));
+        json.Set("configPath", JSON.NewString(this.configPath));
+
+        // Serialize coupled sensors.
+        JSON sensorsJSON = JSON.NewArray();
+
+        for i in 0:this.sensors.Size() {
+            CoupledSensor sensor = this.sensors.GetIndex(i);
+
+            JSON sensorJSON;
+            Err err;
+
+            sensorJSON, err = JSON.Parse(sensor.ToJSON());
+
+            if (err != nil) {
+                log::Err(
+                    "BlipStateInstance.ToJSON: failed to serialize sensor "
+                    + sensor.Sensor().Name()
+                );
+            } else {
+                sensorsJSON.PushBack(sensorJSON);
+            }
+        }
+
+        json.Set("sensors", sensorsJSON);
+
+        // Serialize blip configurations.
+        JSON blipsJSON = JSON.NewArray();
+
+        for i in 0:this.blips.Size() {
+            BlipConfiguration bc = this.blips.GetIndex(i);
+            blipsJSON.PushBack(bc.ToJSON());
+        }
+
+        json.Set("blips", blipsJSON);
+        // Serialize initial voltage state.
+        JSON initialJSON;
+        Err err;
+
+        initialJSON, err = JSON.Parse(
+            this.initialVoltageState.ToJSON()
+        );
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.ToJSON: failed to serialize initial voltage state"
+            );
+        } else {
+            json.Set("initialVoltageState", initialJSON);
+        }
+
+        // Serialize shuttling pairs.
+        JSON pairsJSON = JSON.NewArray();
+
+        for i in 0:this.shuttlingPairs.Size() {
+            ShuttlingChargePair pair =
+                this.shuttlingPairs.GetIndex(i);
+
+            JSON pairJSON;
+            pairJSON, err = JSON.Parse(pair.ToJSON());
+
+            if (err != nil) {
+                log::Err(
+                    "BlipStateInstance.ToJSON: failed to serialize shuttling pair"
+                );
+            } else {
+                pairsJSON.PushBack(pairJSON);
+            }
+        }
+
+        json.Set("shuttlingPairs", pairsJSON);
+
+        json.Set("shuttlingPairs", pairsJSON);
+    }
+
+    routine NewFromJSON(
+        JSON json
+    ) -> (BlipStateInstance inst) {
+        int count = 0;
+        string configPath = "";
+
+        Array<CoupledSensor> sensors = Array.New();
+        Array<BlipConfiguration> blips = Array.New();
+
+        Err err;
+
+        // Deserialize count.
+        JSON countJSON;
+        countJSON, err = json.Get("count");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing count"
+            );
+        } else {
+            count, err = countJSON.AsInt();
+
+            if (err != nil) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: count must be an int"
+                );
+            }
+        }
+
+        // Deserialize device configuration path.
+        JSON pathJSON;
+        pathJSON, err = json.Get("configPath");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing configPath"
+            );
+        } else {
+            configPath, err = pathJSON.AsString();
+
+            if (err != nil) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: configPath must be a string"
+                );
+            }
+        }
+
+        // Deserialize coupled sensors.
+        JSON sensorsJSON;
+        sensorsJSON, err = json.Get("sensors");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing sensors"
+            );
+        } else {
+            if (!sensorsJSON.IsArray()) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: sensors must be an array"
+                );
+            } else {
+                for i in 0:sensorsJSON.Size() {
+                    JSON sensorJSON;
+                    sensorJSON, err = sensorsJSON.GetIndex(i);
+
+                    if (err != nil) {
+                        log::Err(
+                            "BlipStateInstance.NewFromJSON: invalid sensor entry"
+                        );
+                    } else {
+                        CoupledSensor sensor =
+                            CoupledSensor.NewFromJSON(
+                                sensorJSON.Dump()
+                            );
+
+                        sensors.PushBack(sensor);
+                    }
+                }
+            }
+        }
+
+        // Deserialize blip configurations.
+        JSON blipsJSON;
+        blipsJSON, err = json.Get("blips");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing blips"
+            );
+        } else {
+            if (!blipsJSON.IsArray()) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: blips must be an array"
+                );
+            } else {
+                for i in 0:blipsJSON.Size() {
+                    JSON blipJSON;
+                    blipJSON, err = blipsJSON.GetIndex(i);
+
+                    if (err != nil) {
+                        log::Err(
+                            "BlipStateInstance.NewFromJSON: invalid blip entry"
+                        );
+                    } else {
+                        BlipConfiguration bc =
+                            BlipConfiguration.FromJSON(blipJSON);
+
+                        blips.PushBack(bc);
+                    }
+                }
+            }
+        }
+        // Deserialize initial voltage state.
+        point::Point initialVoltageState = nil;
+
+        JSON initialJSON;
+        initialJSON, err = json.Get("initialVoltageState");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing initialVoltageState"
+            );
+        } else {
+            if (initialJSON.IsNull()) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: initialVoltageState cannot be null"
+                );
+            } else {
+                initialVoltageState = point::Point.FromJSON(
+                    initialJSON.Dump()
+                );
+            }
+        }
+
+        // Deserialize shuttling pairs.
+        Array<ShuttlingChargePair> shuttlingPairs = Array.New();
+
+        JSON pairsJSON;
+        pairsJSON, err = json.Get("shuttlingPairs");
+
+        if (err != nil) {
+            log::Err(
+                "BlipStateInstance.NewFromJSON: missing shuttlingPairs"
+            );
+        } else {
+            if (!pairsJSON.IsArray()) {
+                log::Err(
+                    "BlipStateInstance.NewFromJSON: shuttlingPairs must be an array"
+                );
+            } else {
+                for i in 0:pairsJSON.Size() {
+                    JSON pairJSON;
+                    pairJSON, err = pairsJSON.GetIndex(i);
+
+                    if (err != nil) {
+                        log::Err(
+                            "BlipStateInstance.NewFromJSON: invalid shuttling pair"
+                        );
+                    } else {
+                        ShuttlingChargePair pair =
+                            ShuttlingChargePair.NewFromJSON(
+                                pairJSON.Dump()
+                            );
+
+                        shuttlingPairs.PushBack(pair);
+                    }
+                }
+            }
+        }
+
+        inst = BlipStateInstance.New(
+            count,
+            configPath,
+            sensors,
+            blips,
+            initialVoltageState,
+            shuttlingPairs
+        );
+    }
+}
+
+routine LoadSimState() -> (
+    BlipStateInstance inst,
+    Err err
+) {
+    Path path = SimStatePath();
+
+    string contents;
+    contents, err = File.ReadText(path);
+
+    if (err == nil) {
+        JSON json;
+        json, err = JSON.Parse(contents);
+
+        if (err == nil) {
+            inst = BlipStateInstance.NewFromJSON(json);
+        }
+    }
+}
 
 routine RequestConfig(int timeout_ms) -> (config::Config cfg) {
-    cfg = config::Config.Load("libs/validatedShuttleSequence/tests/config/device.yaml");
+    BlipStateInstance inst;
+    Err err;
+
+    inst, err = LoadSimState();
+
+    if (err != nil) {
+        log::Err(
+            "RequestConfig: failed to load simulation state: "
+            + err.Message()
+        );
+    } else {
+        cfg = config::Config.Load(inst.configPath);
+    }
 }
 
 routine MockPlungerGate(string name) -> (direction::Gate gate) {
@@ -38,12 +462,20 @@ routine MockMeterGate(string name) -> (direction::Gate gate) {
     gate = direction::Gate.New(port);
 }
 
-routine PointP1(float v) -> (point::Point p) {
-    connection::Connection p1 = connection::Connection.NewPlungerGate("P1");
+routine MockPoint(
+    direction::Gate gate,
+    float voltage
+) -> (point::Point p) {
     symbolUnit::SymbolUnit volt = symbolUnit::SymbolUnit.Volt();
-    quantity::Quantity q = quantity::Quantity.New(v, volt);
-    map::Map<connection::Connection, quantity::Quantity> coords = map::Map.New();
-    coords.Set(p1, q);
+
+    quantity::Quantity q =
+        quantity::Quantity.New(voltage, volt);
+
+    map::Map<connection::Connection, quantity::Quantity> coords =
+        map::Map.New();
+
+    coords.Set(gate.Port().PsuedoName(), q);
+
     p = point::Point.NewFromQuantity(coords);
 }
 
@@ -119,8 +551,16 @@ routine CollectGetterPorts(
     Array<instrumentPort::InstrumentPort> getterPorts
 ) {
     getterPorts = Array.New();
-    getterPorts.PushBack(MockMeterGate("O1").Port());
-    getterPorts.PushBack(MockMeterGate("O2").Port());
+
+    Array<CoupledSensor> sensors = LoadSensors();
+
+    for i in 0:sensors.Size() {
+        CoupledSensor sensor = sensors.GetIndex(i);
+
+        getterPorts.PushBack(
+            sensor.Sensor().Port()
+        );
+    }
 }
 
 routine SafeVoltageChange(point::Point target, int timeoutMs) -> (bool ok) {
@@ -128,62 +568,107 @@ routine SafeVoltageChange(point::Point target, int timeoutMs) -> (bool ok) {
 }
 
 routine CurrentVoltageState() -> (point::Point p) {
-    p = PointP1(-0.2);
+    BlipStateInstance inst;
+    Err err;
+
+    inst, err = LoadSimState();
+
+    if (err != nil) {
+        log::Err(
+            "CurrentVoltageState: failed to load simulation state: "
+            + err.Message()
+        );
+    } else {
+        p = inst.initialVoltageState;
+    }
 }
 
-routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
+routine LoadShuttlingPairs() -> (
+    Array<ShuttlingChargePair> pointPairs
+) {
     pointPairs = Array.New();
-    direction::Gate p1 = MockPlungerGate("P1");
-    // Pair 0: before the transition (target = 0.0V)
-    pointPairs.PushBack(ShuttlingChargePair.New(p1, nil, PointP1(0.0)));
-    // Pair 1: through the transition (target = 0.875V)
-    pointPairs.PushBack(ShuttlingChargePair.New(p1, PointP1(0.875), nil));
+
+    BlipStateInstance inst;
+    Err err;
+
+    inst, err = LoadSimState();
+
+    if (err != nil) {
+        log::Err(
+            "LoadShuttlingPairs: failed to load simulation state: "
+            + err.Message()
+        );
+    } else {
+        pointPairs = inst.shuttlingPairs;
+    }
 }
 
 routine LoadSensors() -> (Array<CoupledSensor> sensors) {
     sensors = Array.New();
-    Array<direction::Gate> dots = Array.New();
-    dots.PushBack(MockPlungerGate("P1"));
-    sensors.PushBack(CoupledSensor.New(dots, MockMeterGate("O1")));
-    sensors.PushBack(CoupledSensor.New(dots, MockMeterGate("O2")));
+
+    BlipStateInstance inst;
+    Err err;
+
+    inst, err = LoadSimState();
+
+    if (err != nil) {
+        log::Err(
+            "LoadSensors: failed to load simulation state: "
+            + err.Message()
+        );
+    } else {
+        sensors = inst.sensors;
+    }
 }
 
-struct BlipConfiguration {
-    bool isShort;
-    Array<direction::Gate> activeMeters;
-    routine New(bool IsShort, Array<direction::Gate> Meters) -> (BlipConfiguration bc) {
-        bc.isShort = IsShort;
-        bc.activeMeters= Meters;
-    }
-    // TODO:
-    routine ToJSON() -> (JSON json) 
-    // TODO:
-    routine FromJSON(JSON json) -> (BlipConfiguration bc)
-}
 
-routine SetupSim(TestContext t, Array<BlipConfiguration> config) -> () {
-    Path configLocation = Path.New("tmp/HappyPathValidatedShuttleSequence.json");
-    Directory.Create(configLocation);
-    JSON blips = NewArray();
-    for i in 0:config.Size() {
-        blips.PushBack(config.IndexOf(i).ToJSON())
+
+routine SetupSim(
+    TestContext t,
+    Path deviceConfigPath,
+    Array<CoupledSensor> sensors,
+    Array<BlipConfiguration> config,
+    point::Point initialVoltageState,
+    Array<ShuttlingChargePair> shuttlingPairs
+) -> () {
+    Path configLocation = SimStatePath();
+
+    Directory.Create(configLocation.Parent());
+
+    BlipStateInstance inst =
+        BlipStateInstance.New(
+            0,
+            deviceConfigPath.String(),
+            sensors,
+            config,
+            initialVoltageState,
+            shuttlingPairs
+        );
+
+    JSON json = inst.ToJSON();
+
+    Err err = File.WriteText(
+        configLocation,
+        json.Dump()
+    );
+
+    if (err != nil) {
+        t.Fail(
+            "SetupSim: failed to write simulation configuration: "
+            + err.Message()
+        );
     }
-    JSON count = NewInt(0); // Initialize at 0
-    JSON out = NewObject();
-    out.Set("count", count);
-    out.Set("blips", blips);
-    Err err = File.WriteText(configLocation, out.Dump());
-    ExpectTrue(err.Message() == "", "Did not write to file successfully for Sim");
 }
 
 routine CleanupSim() -> () {
-    Direction.Remove(Path.New("tmp/HappyPathValidatedShuttleSequence.json"));
+    File.Remove(SimStatePath());
 }
 
 routine BuildSimulatedResponse(
-    Array<direction::Gate> activeMeters,
-    bool isShort
+    BlipConfiguration blips,
 ) -> (measurementResponse::MeasurementResponse resp) {
+    Array<direction::Gate> activeMeters = blips.activeMeters;
+    bool isShort = blips.isShort;
     array::Array<labelledMeasuredArray::LabelledMeasuredArray> arrays = array::Array.New();
     Array<CoupledSensor> sensors = LoadSensors();
     for i in 0:sensors.Size() {
@@ -203,37 +688,165 @@ routine RequestMeasurement(
     MeasurementRequest req,
     int timeoutMs
 ) -> (MeasurementResponse resp) {
-    // TODO: read the file
-    // Use the file to build response
-    // Bump current state by 1
-    // Write to file for current state
-    //
-    // Sweep to 0.875V is the transition step (1 blip on O1 & O2);
-    // sweep to 0.0V is the pre-transition step (0 blips on O1 & O2).
-    bool isTransitionStep = strings::Contains(req.ToJSON(), "0.875");
-    Array<direction::Gate> activeMeters = Array.New();
-    if (isTransitionStep) {
-        activeMeters.PushBack(MockMeterGate("O1"));
-        activeMeters.PushBack(MockMeterGate("O2"));
+    BlipStateInstance inst;
+    Err err;
+
+    inst, err = LoadSimState();
+
+    if (err != nil) {
+        log::Err(
+            "RequestMeasurement: failed to load simulation state: "
+            + err.Message()
+        );
+    } else {
+        if (inst.count < 0 || inst.count >= inst.blips.Size()) {
+            log::Err(
+                "RequestMeasurement: measurement index out of bounds"
+            );
+        } else {
+            BlipConfiguration current =
+                inst.blips.GetIndex(inst.count);
+
+            resp = BuildSimulatedResponse(current);
+
+            // Advance to the next measurement.
+            inst.count = inst.count + 1;
+
+            // Persist the updated simulation inst.
+            JSON out = inst.ToJSON();
+
+            err = File.WriteText(
+                SimStatePath(),
+                out.Dump()
+            );
+
+            if (err != nil) {
+                log::Err(
+                    "RequestMeasurement: failed to update simulation state: "
+                    + err.Message()
+                );
+            }
+        }
     }
-    resp = BuildSimulatedResponse(activeMeters, false);
 }
 
 autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
     passed = 0; failed = 0;
     start -> __init;
 
-    state test_full_shuttle_sequence_succeeds(TestRunner runner, TestContext t) {
+    state test_full_shuttle_sequence_succeeds(
+        TestRunner runner,
+        TestContext t
+    ) {
         bool success;
         Err err;
-        // TODO: get input variables
-        SetupSim(t);
+
+        // Select the device configuration.
+        Path deviceConfigPath = Path.New(
+            "libs/validatedShuttleSequence/tests/config/device.yaml"
+        );
+
+        // Construct device gates.
+        direction::Gate p1 = MockPlungerGate("P1");
+        direction::Gate o1 = MockMeterGate("O1");
+        direction::Gate o2 = MockMeterGate("O2");
+
+        // Define sensor couplings.
+        Array<direction::Gate> dots = Array.New();
+        dots.PushBack(p1);
+
+        Array<CoupledSensor> sensors = Array.New();
+
+        sensors.PushBack(
+            CoupledSensor.New(dots, o1)
+        );
+
+        sensors.PushBack(
+            CoupledSensor.New(dots, o2)
+        );
+
+        // Define the initial voltage state.
+        point::Point initialVoltageState = MockPoint(p1, -0.2);
+
+        // Define distinct points for the shuttling sequence.
+        point::Point beforeTransition = MockPoint(p1, 0.0);
+        point::Point afterTransition = MockPoint(p1, 0.875);
+
+        // Construct the ordered shuttling pairs.
+        Array<ShuttlingChargePair> shuttlingPairs = Array.New();
+
+        // First pair: gate, nil, point.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p1,
+                nil,
+                beforeTransition
+            )
+        );
+
+        // Subsequent pairs: gate, point1, point2.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p1,
+                beforeTransition,
+                afterTransition
+            )
+        );
+
+        // Define the expected measurement sequence.
+        Array<BlipConfiguration> config = Array.New();
+
+        // Measurement 1: Tall blip on O1.
+        Array<direction::Gate> meters1 = Array.New();
+        meters1.PushBack(o1);
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters1)
+        );
+
+        // Measurement 2: No blips.
+        Array<direction::Gate> meters2 = Array.New();
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters2)
+        );
+
+        // Measurement 3: Short blip on O1.
+        Array<direction::Gate> meters3 = Array.New();
+        meters3.PushBack(o1);
+
+        config.PushBack(
+            BlipConfiguration.New(true, meters3)
+        );
+
+        // Initialize the simulation.
+        SetupSim(
+            t,
+            deviceConfigPath,
+            sensors,
+            config,
+            initialVoltageState,
+            shuttlingPairs
+        );
+
+        // Execute the validated shuttle sequence.
         success, err = ValidatedShuttleSequence(5000);
+
         if (err != nil) {
-            t.ExpectStrEq("", err.Message(), "Unexpected error from ValidatedShuttleSequence");
+            t.ExpectStrEq(
+                "",
+                err.Message(),
+                "Unexpected error from ValidatedShuttleSequence"
+            );
         }
-        t.ExpectTrue(success, "ValidatedShuttleSequence completes happy path successfully");
+
+        t.ExpectTrue(
+            success,
+            "ValidatedShuttleSequence completes happy path successfully"
+        );
+
         CleanupSim();
+
         -> __end(runner, t);
     }
 }
