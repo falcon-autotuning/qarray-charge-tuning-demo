@@ -4,6 +4,10 @@ import "github.com/falcon-autotuning/std-lib/falconCore/math/arrays/labelledMeas
 import "github.com/falcon-autotuning/std-lib/falconCore/communications/messages/measurementResponse@v1.2.8";
 import "../validatedShuttleSequence.fal";
 
+routine RequestConfig(int timeout_ms) -> (config::Config cfg) {
+    cfg = config::Config.Load("libs/validatedShuttleSequence/tests/config/device.yaml");
+}
+
 // Test override: resolve meter ports without requiring a live instrument-hub.
 routine FindMeterGate(string name) -> (direction::Gate gate, Err err) {
     gate = nil;

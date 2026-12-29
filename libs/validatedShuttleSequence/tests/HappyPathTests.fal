@@ -8,6 +8,10 @@ import "github.com/falcon-autotuning/std-lib/falconCore/math/quantity@v1.2.8";
 import "github.com/falcon-autotuning/std-lib/collections/map@v1.2.8";
 import "../validatedShuttleSequence.fal";
 
+routine RequestConfig(int timeout_ms) -> (config::Config cfg) {
+    cfg = config::Config.Load("libs/validatedShuttleSequence/tests/config/device.yaml");
+}
+
 routine MockPlungerGate(string name) -> (direction::Gate gate) {
     connection::Connection conn = connection::Connection.NewPlungerGate(name);
     instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
