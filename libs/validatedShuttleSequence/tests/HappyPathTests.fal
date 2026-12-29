@@ -844,4 +844,380 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
 
         -> __end(runner, t);
     }
+
+    state test_two_sensor_shuttle_sequence_succeeds(
+        TestRunner runner,
+        TestContext t
+    ) {
+        bool success;
+        Err err;
+
+        // ------------------------------------------------------------
+        // Device configuration
+        // ------------------------------------------------------------
+
+        Path deviceConfigPath = Path.New(
+            "libs/validatedShuttleSequence/tests/config/device2.yaml"
+        );
+
+        // ------------------------------------------------------------
+        // Construct device gates
+        // ------------------------------------------------------------
+
+        direction::Gate p1 = MockPlungerGate("P1");
+        direction::Gate p2 = MockPlungerGate("P2");
+        direction::Gate p3 = MockPlungerGate("P3");
+        direction::Gate p4 = MockPlungerGate("P4");
+
+        direction::Gate o3 = MockMeterGate("O3");
+        direction::Gate o5 = MockMeterGate("O5");
+
+        // ------------------------------------------------------------
+        // Define sensor couplings
+        // ------------------------------------------------------------
+
+        // O3 monitors P1 and P2.
+        Array<direction::Gate> dotsO3 = Array.New();
+        dotsO3.PushBack(p1);
+        dotsO3.PushBack(p2);
+
+        // O5 monitors P3 and P4.
+        Array<direction::Gate> dotsO5 = Array.New();
+        dotsO5.PushBack(p3);
+        dotsO5.PushBack(p4);
+
+        Array<CoupledSensor> sensors = Array.New();
+
+        sensors.PushBack(
+            CoupledSensor.New(dotsO3, o3)
+        );
+
+        sensors.PushBack(
+            CoupledSensor.New(dotsO5, o5)
+        );
+
+        // ------------------------------------------------------------
+        // Initial voltage state
+        // ------------------------------------------------------------
+
+        // All four plungers begin at -0.2 V.
+        point::Point initialVoltageState = MockPoint(p1, -0.2);
+
+        initialVoltageState.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P2"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        initialVoltageState.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P3"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        initialVoltageState.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P4"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        // ------------------------------------------------------------
+        // First transition: P1
+        // ------------------------------------------------------------
+
+        // Approach the first transition.
+        point::Point beforeTransition1 = MockPoint(p1, 0.0);
+
+        beforeTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P2"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        beforeTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P3"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        beforeTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P4"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        // Cross the first transition on P1.
+        point::Point afterTransition1 = MockPoint(p1, 0.875);
+
+        afterTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P2"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        afterTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P3"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        afterTransition1.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P4"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        // ------------------------------------------------------------
+        // Second transition: P3
+        // ------------------------------------------------------------
+
+        // Approach the second transition.
+        // P1 remains at 0.875 V.
+        point::Point beforeTransition2 = MockPoint(p1, 0.875);
+
+        beforeTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P2"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        beforeTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P3"),
+            quantity::Quantity.New(
+                0.0,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        beforeTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P4"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        // Cross the second transition on P3.
+        point::Point afterTransition2 = MockPoint(p1, 0.875);
+
+        afterTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P2"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        afterTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P3"),
+            quantity::Quantity.New(
+                0.875,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        afterTransition2.InsertOrAssign(
+            connection::Connection.NewPlungerGate("P4"),
+            quantity::Quantity.New(
+                -0.2,
+                symbolUnit::SymbolUnit.Volt()
+            )
+        );
+
+        // ------------------------------------------------------------
+        // Construct ordered shuttling pairs
+        // ------------------------------------------------------------
+
+        Array<ShuttlingChargePair> shuttlingPairs = Array.New();
+
+        // Pair 0:
+        // Initial approach toward the first transition on P1.
+        // The first point must be nil.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p1,
+                nil,
+                beforeTransition1
+            )
+        );
+
+        // Pair 1:
+        // Cross the first transition on P1.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p1,
+                beforeTransition1,
+                afterTransition1
+            )
+        );
+
+        // Pair 2:
+        // Approach the second transition on P3.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p3,
+                afterTransition1,
+                beforeTransition2
+            )
+        );
+
+        // Pair 3:
+        // Cross the second transition on P3.
+        shuttlingPairs.PushBack(
+            ShuttlingChargePair.New(
+                p3,
+                beforeTransition2,
+                afterTransition2
+            )
+        );
+
+        // ------------------------------------------------------------
+        // Configure simulated measurement responses
+        // ------------------------------------------------------------
+
+        Array<BlipConfiguration> config = Array.New();
+
+        // Measurement 1:
+        // Large blip on O3.
+        Array<direction::Gate> meters1 = Array.New();
+        meters1.PushBack(o3);
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters1)
+        );
+
+        // Measurement 2:
+        // No blips during adjustment.
+        Array<direction::Gate> meters2 = Array.New();
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters2)
+        );
+
+        // Measurement 3:
+        // Small blip on O3 when crossing the first transition.
+        Array<direction::Gate> meters3 = Array.New();
+        meters3.PushBack(o3);
+
+        config.PushBack(
+            BlipConfiguration.New(true, meters3)
+        );
+
+        // Measurement 4:
+        // No blips during adjustment toward the second transition.
+        Array<direction::Gate> meters4 = Array.New();
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters4)
+        );
+
+        // Measurement 5:
+        // Large blips on both O3 and O5.
+        Array<direction::Gate> meters5 = Array.New();
+        meters5.PushBack(o3);
+        meters5.PushBack(o5);
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters5)
+        );
+
+        // Measurement 6:
+        // No blips during adjustment.
+        Array<direction::Gate> meters6 = Array.New();
+
+        config.PushBack(
+            BlipConfiguration.New(false, meters6)
+        );
+
+        // Measurement 7:
+        // Small blip on O5 when crossing the second transition.
+        Array<direction::Gate> meters7 = Array.New();
+        meters7.PushBack(o5);
+
+        config.PushBack(
+            BlipConfiguration.New(true, meters7)
+        );
+
+        // ------------------------------------------------------------
+        // Initialize simulation
+        // ------------------------------------------------------------
+
+        SetupSim(
+            t,
+            deviceConfigPath,
+            sensors,
+            config,
+            initialVoltageState,
+            shuttlingPairs
+        );
+
+        // ------------------------------------------------------------
+        // Execute validated shuttle sequence
+        // ------------------------------------------------------------
+
+        success, err = ValidatedShuttleSequence(5000);
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "",
+                err.Message(),
+                "Unexpected error from ValidatedShuttleSequence on device2"
+            );
+        }
+
+        t.ExpectTrue(
+            success,
+            "ValidatedShuttleSequence completes two-sensor happy path successfully"
+        );
+
+        // ------------------------------------------------------------
+        // Verify measurement consumption
+        // ------------------------------------------------------------
+
+        BlipStateInstance finalState;
+        Err stateErr;
+
+        finalState, stateErr = LoadSimState();
+
+        if (stateErr != nil) {
+            t.Fail(
+                "Failed to load final simulation state: "
+                + stateErr.Message()
+            );
+        } else {
+            t.ExpectIntEq(
+                7,
+                finalState.count,
+                "Two-sensor shuttle sequence should consume seven measurements"
+            );
+        }
+
+        // ------------------------------------------------------------
+        // Cleanup
+        // ------------------------------------------------------------
+
+        CleanupSim();
+
+        -> __end(runner, t);
+    }
 }
