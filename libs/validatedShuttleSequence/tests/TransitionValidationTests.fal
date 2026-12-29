@@ -18,6 +18,23 @@ routine MakeSensorGate(string name) -> (direction::Gate gate) {
     gate = direction::Gate.New(port);
 }
 
+routine MakePlungerGate(string name) -> (direction::Gate gate) {
+    connection::Connection conn =
+        connection::Connection.NewPlungerGate(name);
+
+    instrumentPort::InstrumentPort port =
+        instrumentPort::InstrumentPort.NewKnob(
+            name,
+            conn,
+            symbolUnit::SymbolUnit.Volt(),
+            "test plunger",
+            "",
+            instrumentPort::Instrument.NewDcVoltageSource()
+        );
+
+    gate = direction::Gate.New(port);
+}
+
 autotuner MeasuredSensorTransitionsTests -> (int passed, int failed) {
     passed = 0; failed = 0;
     start -> __init;
@@ -43,7 +60,7 @@ autotuner MeasuredSensorTransitionsTests -> (int passed, int failed) {
     state test_coupled_sensor_accessor_and_json_roundtrip(TestRunner runner, TestContext t) {
         direction::Gate o1 = MakeSensorGate("O1");
         Array<direction::Gate> dots = Array.New();
-        dots.PushBack(MakeSensorGate("P1"));
+        dots.PushBack(MakePlungerGate("P1"));
         CoupledSensor sensor = CoupledSensor.New(dots, o1);
         t.ExpectStrEq("O1", sensor.Sensor().Name(), "CoupledSensor.Sensor() returns configured sensor");
 
@@ -150,7 +167,7 @@ autotuner ConfirmTransitionPairTests -> (int passed, int failed) {
         ok, err = ConfirmTransitionPair(list, o1, o2);
         t.ExpectFalse(ok, "1/0 fails ConfirmTransitionPair");
         t.ExpectStrEq(
-            "expected transitions [O1=1, O2=1] but observed [O1=1, O2=0]",
+            "transition pair validation failed: O2 expected 1 observed 0",
             err.Message(),
             "Error message reports expected vs observed counts"
         );
@@ -167,7 +184,7 @@ autotuner ConfirmTransitionPairTests -> (int passed, int failed) {
         ok, err = ConfirmTransitionPair(list, o1, o2);
         t.ExpectFalse(ok, "2/1 fails ConfirmTransitionPair");
         t.ExpectStrEq(
-            "expected transitions [O1=1, O2=1] but observed [O1=2, O2=1]",
+            "transition pair validation failed: O1 expected 1 observed 2",
             err.Message(),
             "Error message reports double transition count"
         );
@@ -183,10 +200,124 @@ autotuner ConfirmTransitionPairTests -> (int passed, int failed) {
         ok, err = ConfirmTransitionPair(list, o1, o2);
         t.ExpectFalse(ok, "Missing second sensor fails ConfirmTransitionPair");
         t.ExpectStrEq(
-            "expected transitions [O1=1, O2=1] but observed [O1=1, O2=0]",
+            "transition pair validation failed: missing expected sensor O2",
             err.Message(),
-            "Missing sensor reported as 0"
+            "Missing expected sensor is reported"
         );
+        -> __end(runner, t);
+    }
+
+    state test_unexpected_third_sensor_transition_fails(
+        TestRunner runner,
+        TestContext t
+    ) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        direction::Gate o3 = MakeSensorGate("O3");
+
+        Array<MeasuredSensorTransitions> list = Array.New();
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o1, 1)
+        );
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o2, 1)
+        );
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o3, 1)
+        );
+
+        bool ok;
+        Err err;
+
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+
+        t.ExpectFalse(
+            ok,
+            "Unexpected transition on O3 must fail pair validation"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "transition pair validation failed: O3 expected 0 observed 1",
+                err.Message(),
+                "Unexpected third-sensor transition is identified"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+    state test_both_expected_sensors_missing_fails(
+        TestRunner runner,
+        TestContext t
+    ) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+
+        Array<MeasuredSensorTransitions> list = Array.New();
+
+        bool ok;
+        Err err;
+
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+
+        t.ExpectFalse(
+            ok,
+            "Missing both expected sensors must fail pair validation"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "transition pair validation failed: missing expected sensor O1, missing expected sensor O2",
+                err.Message(),
+                "Both missing sensors are reported"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+    state test_multiple_incorrect_counts_fails(
+        TestRunner runner,
+        TestContext t
+    ) {
+        direction::Gate o1 = MakeSensorGate("O1");
+        direction::Gate o2 = MakeSensorGate("O2");
+        direction::Gate o3 = MakeSensorGate("O3");
+
+        Array<MeasuredSensorTransitions> list = Array.New();
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o1, 2)
+        );
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o2, 0)
+        );
+
+        list.PushBack(
+            MeasuredSensorTransitions.New(o3, 1)
+        );
+
+        bool ok;
+        Err err;
+
+        ok, err = ConfirmTransitionPair(list, o1, o2);
+
+        t.ExpectFalse(
+            ok,
+            "Multiple incorrect counts must fail pair validation"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "transition pair validation failed: O1 expected 1 observed 2, O2 expected 1 observed 0, O3 expected 0 observed 1",
+                err.Message(),
+                "All incorrect sensor counts are reported"
+            );
+        }
+
         -> __end(runner, t);
     }
 }

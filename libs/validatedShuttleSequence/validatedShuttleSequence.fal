@@ -203,38 +203,95 @@ routine SensorsMatch(
 
 routine ConfirmSingleTransition(
     Array<MeasuredSensorTransitions> sensorTransitions,
-    direction::Gate expectedSensor,
+    direction::Gate expectedSensor
 ) -> (
     bool success,
-    Err err,
+    Err err
 ) {
-    success = false;
+    success = true;
     err = nil;
 
-    int observed = 0;
     config::Config cfg = RequestConfig(5000);
+
+    bool foundExpected = false;
+    string unexpectedString = "";
 
     for i in 0:sensorTransitions.Size() {
         MeasuredSensorTransitions measured =
             sensorTransitions.GetIndex(i);
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor, cfg)) {
-            observed = measured.TransitionsDetected();
+        direction::Gate sensor = measured.Sensor();
+        int observed = measured.TransitionsDetected();
+
+        bool isExpected =
+            SensorsMatch(sensor, expectedSensor, cfg);
+
+        int expectedCount = 0;
+
+        if (isExpected) {
+            expectedCount = 1;
+            foundExpected = true;
+        }
+
+        if (observed != expectedCount) {
+            success = false;
+
+            if (!strings::IsEmpty(unexpectedString)) {
+                unexpectedString =
+                    strings::Concat(
+                        unexpectedString,
+                        ", "
+                    );
+            }
+
+            Array<string> details = Array.New();
+
+            details.PushBack(sensor.Name());
+            details.PushBack(
+                strings::FromInt(expectedCount)
+            );
+            details.PushBack(
+                strings::FromInt(observed)
+            );
+
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    strings::Format(
+                        "{} expected {} observed {}",
+                        details
+                    )
+                );
         }
     }
 
-    success = (observed == 1);
+    // The expected sensor must actually appear in the measurement.
+    if (!foundExpected) {
+        success = false;
+
+        if (!strings::IsEmpty(unexpectedString)) {
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    ", "
+                );
+        }
+
+        unexpectedString =
+            strings::Concat(
+                unexpectedString,
+                "missing expected sensor " + expectedSensor.Name()
+            );
+    }
 
     if (!success) {
         Array<string> args = Array.New();
-        args.PushBack(expectedSensor.Name());
-        args.PushBack(expectedSensor.Name());
-        args.PushBack(strings::FromInt(observed));
+        args.PushBack(unexpectedString);
 
         err = Err.New(
             strings::Format(
-                "expected transitions [{}=1] but observed [{}={}]",
-                args,
+                "single transition validation failed: {}",
+                args
             )
         );
     }
@@ -243,51 +300,126 @@ routine ConfirmSingleTransition(
 routine ConfirmTransitionPair(
     Array<MeasuredSensorTransitions> sensorTransitions,
     direction::Gate expectedSensor1,
-    direction::Gate expectedSensor2,
+    direction::Gate expectedSensor2
 ) -> (
     bool success,
-    Err err,
+    Err err
 ) {
-
     success = true;
     err = nil;
 
-    int transitions1 = 0;
-    int transitions2 = 0;
     config::Config cfg = RequestConfig(5000);
 
-    for i in 0:sensorTransitions.Size() {
+    bool foundExpected1 = false;
+    bool foundExpected2 = false;
 
+    string unexpectedString = "";
+
+    for i in 0:sensorTransitions.Size() {
         MeasuredSensorTransitions measured =
             sensorTransitions.GetIndex(i);
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor1, cfg)) {
-            transitions1 = measured.TransitionsDetected();
+        direction::Gate sensor = measured.Sensor();
+        int observed = measured.TransitionsDetected();
+
+        bool isExpected1 =
+            SensorsMatch(sensor, expectedSensor1, cfg);
+
+        bool isExpected2 =
+            SensorsMatch(sensor, expectedSensor2, cfg);
+
+        int expectedCount = 0;
+
+        if (isExpected1) {
+            expectedCount = 1;
+            foundExpected1 = true;
         }
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor2, cfg)) {
-            transitions2 = measured.TransitionsDetected();
+        if (isExpected2) {
+            expectedCount = 1;
+            foundExpected2 = true;
+        }
+
+        // Both expected sensors must have exactly one transition.
+        // Every other measured sensor must have zero.
+        if (observed != expectedCount) {
+            success = false;
+
+            if (!strings::IsEmpty(unexpectedString)) {
+                unexpectedString =
+                    strings::Concat(
+                        unexpectedString,
+                        ", "
+                    );
+            }
+
+            Array<string> details = Array.New();
+
+            details.PushBack(sensor.Name());
+            details.PushBack(
+                strings::FromInt(expectedCount)
+            );
+            details.PushBack(
+                strings::FromInt(observed)
+            );
+
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    strings::Format(
+                        "{} expected {} observed {}",
+                        details
+                    )
+                );
         }
     }
 
-    success =
-        transitions1 == 1 &&
-        transitions2 == 1;
+    // Verify that the first expected sensor was measured.
+    if (!foundExpected1) {
+        success = false;
+
+        if (!strings::IsEmpty(unexpectedString)) {
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    ", "
+                );
+        }
+
+        unexpectedString =
+            strings::Concat(
+                unexpectedString,
+                "missing expected sensor " + expectedSensor1.Name()
+            );
+    }
+
+    // Verify that the second expected sensor was measured.
+    if (!foundExpected2) {
+        success = false;
+
+        if (!strings::IsEmpty(unexpectedString)) {
+            unexpectedString =
+                strings::Concat(
+                    unexpectedString,
+                    ", "
+                );
+        }
+
+        unexpectedString =
+            strings::Concat(
+                unexpectedString,
+                "missing expected sensor " + expectedSensor2.Name()
+            );
+    }
 
     if (!success) {
-
         Array<string> args = Array.New();
-        args.PushBack(expectedSensor1.Name());
-        args.PushBack(expectedSensor2.Name());
-        args.PushBack(expectedSensor1.Name());
-        args.PushBack(strings::FromInt(transitions1));
-        args.PushBack(expectedSensor2.Name());
-        args.PushBack(strings::FromInt(transitions2));
+        args.PushBack(unexpectedString);
 
         err = Err.New(
             strings::Format(
-                "expected transitions [{}=1, {}=1] but observed [{}={}, {}={}]",
-                args,
+                "transition pair validation failed: {}",
+                args
             )
         );
     }
@@ -665,6 +797,10 @@ struct CoupledSensor{
         sensor = _sensor;
     }
 
+    routine Dots() -> (Array<direction::Gate> dots) {
+        dots = _dots;
+    }
+
     routine ToJSON() -> (string json) {
         JSON root = JSON.NewObject();
         JSON dots_json = JSON.NewArray();
@@ -770,6 +906,10 @@ struct ShuttlingChargePair{
         point = _beforeNextTransition;
     }
 
+    routine Primary() -> (direction::Gate gate) {
+        gate = _primary;
+    }
+
     routine ToJSON() -> (string json) {
 
         JSON root = JSON.NewObject();
@@ -858,6 +998,47 @@ struct ShuttlingChargePair{
     }
 }
 
+routine SensorContainsGate(
+    CoupledSensor sensor,
+    direction::Gate gate
+) -> (bool contains) {
+    contains = false;
+
+    Array<direction::Gate> dots = sensor.Dots();
+
+    for i in 0:dots.Size() {
+        direction::Gate dot = dots.GetIndex(i);
+
+        if (dot.Name() == gate.Name()) {
+            contains = true;
+        }
+    }
+}
+
+routine IsSensorTransfer(
+    ShuttlingChargePair pair,
+    iterator::Iterator<CoupledSensor> sensorIter
+) -> (bool transfer) {
+    transfer = false;
+
+    if (sensorIter.HasNext()) {
+        CoupledSensor currentSensor = sensorIter.Evaluate();
+        CoupledSensor nextSensor = sensorIter.Look(1);
+
+        direction::Gate primary = pair.Primary();
+
+        bool inCurrent =
+            SensorContainsGate(currentSensor, primary);
+
+        bool inNext =
+            SensorContainsGate(nextSensor, primary);
+
+        if (!inCurrent && inNext) {
+            transfer = true;
+        }
+    }
+}
+
 routine LoadShuttlingPairs() -> (Array<ShuttlingChargePair> pointPairs) {
     pointPairs = Array.New();
 
@@ -922,6 +1103,61 @@ routine CollectGetterPorts(
             (numSensors <= 0 || getterPorts.Size() < numSensors)
         ) {
             getterPorts.PushBack(port);
+        }
+    }
+}
+
+routine ConfirmExpectedTransitions(
+    Array<MeasuredSensorTransitions> transitions,
+    Array<direction::Gate> expectedSensors
+) -> (
+    bool success,
+    Err err
+) {
+    success = true;
+    err = nil;
+
+    config::Config cfg = RequestConfig(5000);
+
+    for i in 0:transitions.Size() {
+        MeasuredSensorTransitions measured =
+            transitions.GetIndex(i);
+
+        bool expected = false;
+
+        for j in 0:expectedSensors.Size() {
+            direction::Gate sensor =
+                expectedSensors.GetIndex(j);
+
+            if (SensorsMatch(measured.Sensor(), sensor, cfg)) {
+                expected = true;
+            }
+        }
+
+        int expectedCount = 0;
+
+        if (expected) {
+            expectedCount = 1;
+        }
+
+        if (measured.TransitionsDetected() != expectedCount) {
+            success = false;
+
+            Array<string> args = Array.New();
+            args.PushBack(measured.Sensor().Name());
+            args.PushBack(strings::FromInt(expectedCount));
+            args.PushBack(
+                strings::FromInt(
+                    measured.TransitionsDetected()
+                )
+            );
+
+            err = Err.New(
+                strings::Format(
+                    "sensor {} expected {} transitions but observed {}",
+                    args
+                )
+            );
         }
     }
 }
@@ -1114,16 +1350,45 @@ autotuner ValidatedShuttleSequence(
         }
         bool validTransitions;
         Err transitionErr;
-        direction::Gate sensor1 = sensorIter.Evaluate().Sensor();
-        if (sensorIter.HasNext()) {
-            direction::Gate sensor2 = sensorIter.Look(1).Sensor();
-            validTransitions, transitionErr = ConfirmTransitionPair(transitions, sensor1, sensor2);
+
+        ShuttlingChargePair currentPair = pathIter.Evaluate();
+
+        direction::Gate sensor1 =
+            sensorIter.Evaluate().Sensor();
+
+        bool transfer =
+            IsSensorTransfer(
+                currentPair,
+                sensorIter
+            );
+
+        if (transfer) {
+            direction::Gate sensor2 =
+                sensorIter.Look(1).Sensor();
+
+            validTransitions, transitionErr =
+                ConfirmTransitionPair(
+                    transitions,
+                    sensor1,
+                    sensor2
+                );
         } else {
-            validTransitions, transitionErr = ConfirmSingleTransition(transitions, sensor1);
+            validTransitions, transitionErr =
+                ConfirmSingleTransition(
+                    transitions,
+                    sensor1
+                );
         }
+
         if (!validTransitions) {
             err = transitionErr;
             terminal;
+        }
+
+        // Advance the sensor only after successfully
+        // validating an inter-sensor transfer.
+        if (transfer) {
+            sensorIter.Increment();
         }
         // Check if at the end of the array of point pairs, if so, we are done
         if (!pathIter.HasNext()) {
