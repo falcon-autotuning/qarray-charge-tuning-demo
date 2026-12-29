@@ -1,6 +1,10 @@
 import "github.com/falcon-autotuning/std-lib/testing@v1.2.8";
 import "../validatedShuttleSequence.fal";
 
+routine RequestConfig(int timeout_ms) -> (config::Config cfg) {
+    cfg = config::Config.Load("libs/validatedShuttleSequence/tests/config/device.yaml");
+}
+
 routine MakeSensorGate(string name) -> (direction::Gate gate) {
     connection::Connection conn = connection::Connection.NewOhmic(name);
     instrumentPort::InstrumentPort port = instrumentPort::InstrumentPort.NewKnob(
@@ -230,9 +234,9 @@ autotuner ValidateUniqueTransitionsTests -> (int passed, int failed) {
     state test_single_transition_ohmic_matches_sensor_gate(TestRunner runner, TestContext t) {
         Array<MeasuredSensorTransitions> list = Array.New();
         list.PushBack(MeasuredSensorTransitions.New(MakeSensorGate("O1"), 1));
-        connection::Connection s1Conn = connection::Connection.NewScreeningGate("S1");
+        connection::Connection s1Conn = connection::Connection.NewPlungerGate("P2");
         instrumentPort::InstrumentPort s1Port = instrumentPort::InstrumentPort.NewKnob(
-            "S1",
+            "P2",
             s1Conn,
             symbolUnit::SymbolUnit.Volt(),
             "sensor gate",
