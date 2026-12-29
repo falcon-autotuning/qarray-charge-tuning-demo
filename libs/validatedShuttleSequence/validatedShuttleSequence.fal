@@ -265,7 +265,7 @@ routine ConfirmTransitionPair(
             transitions1 = measured.TransitionsDetected();
         }
 
-        if (SensorsMatch(measured.Sensor(), expectedSensor2)) {
+        if (SensorsMatch(measured.Sensor(), expectedSensor2, cfg)) {
             transitions2 = measured.TransitionsDetected();
         }
     }

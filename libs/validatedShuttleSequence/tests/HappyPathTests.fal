@@ -143,10 +143,47 @@ routine LoadSensors() -> (Array<CoupledSensor> sensors) {
     sensors.PushBack(CoupledSensor.New(dots, MockMeterGate("O2")));
 }
 
+struct BlipConfiguration {
+    bool isShort;
+    Array<direction::Gate> activeMeters;
+    routine New(bool IsShort, Array<direction::Gate> Meters) -> (BlipConfiguration bc) {
+        bc.isShort = IsShort;
+        bc.activeMeters= Meters;
+    }
+    // TODO:
+    routine ToJSON() -> (JSON json) 
+    // TODO:
+    routine FromJSON(JSON json) -> (BlipConfiguration bc)
+}
+
+routine SetupSim(TestContext t, Array<BlipConfiguration> config) -> () {
+    Path configLocation = Path.New("tmp/HappyPathValidatedShuttleSequence.json");
+    Directory.Create(configLocation);
+    JSON blips = NewArray();
+    for i in 0:config.Size() {
+        blips.PushBack(config.IndexOf(i).ToJSON())
+    }
+    JSON count = NewInt(0); // Initialize at 0
+    JSON out = NewObject();
+    out.Set("count", count);
+    out.Set("blips", blips);
+    Err err = File.WriteText(configLocation, out.Dump());
+    ExpectTrue(err.Message() == "", "Did not write to file successfully for Sim");
+}
+
+routine CleanupSim() -> () {
+    Direction.Remove(Path.New("tmp/HappyPathValidatedShuttleSequence.json"));
+}
+
 routine RequestMeasurement(
     MeasurementRequest req,
     int timeoutMs
 ) -> (MeasurementResponse resp) {
+    // TODO: read the file
+    // Use the file to build response
+    // Bump current state by 1
+    // Write to file for current state
+    //
     // Sweep to 0.875V is the transition step (1 blip on O1 & O2);
     // sweep to 0.0V is the pre-transition step (0 blips on O1 & O2).
     bool isTransitionStep = strings::Contains(req.ToJSON(), "0.875");
@@ -163,11 +200,14 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
     state test_full_shuttle_sequence_succeeds(TestRunner runner, TestContext t) {
         bool success;
         Err err;
+        // TODO: get input variables
+        SetupSim(t);
         success, err = ValidatedShuttleSequence(5000);
         if (err != nil) {
             t.ExpectStrEq("", err.Message(), "Unexpected error from ValidatedShuttleSequence");
         }
         t.ExpectTrue(success, "ValidatedShuttleSequence completes happy path successfully");
+        CleanupSim();
         -> __end(runner, t);
     }
 }
