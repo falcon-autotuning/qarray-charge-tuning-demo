@@ -404,7 +404,7 @@ def generate_falcon_hardware_setup(
         "output_stream": {
             "transformed-unit": "nA",
             "offset": 0,
-            "scale": 1,
+            "scale": 40.0,
         },
     }
 
@@ -412,7 +412,7 @@ def generate_falcon_hardware_setup(
         io_config[f"source{channel}_measured_voltage"] = {
             "transformed-unit": "nA",
             "offset": 0,
-            "scale": 1,
+            "scale": 40.0,
         }
 
     inst_config: dict[str, Any] = {
