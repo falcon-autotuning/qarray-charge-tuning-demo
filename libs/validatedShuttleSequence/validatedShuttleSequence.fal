@@ -1223,6 +1223,7 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<CoupledSensor> sensorIter,
         int numSensors,
     ) {
+        // FIXME: not general
         point::Point target = pathIter.Evaluate().SecondPoint();
         point::Point startPt = BuildInitialLoadStart(
             CurrentVoltageState(),
