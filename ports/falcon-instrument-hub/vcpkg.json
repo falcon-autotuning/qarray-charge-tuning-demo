@@ -1,6 +1,6 @@
 {
   "name": "falcon-instrument-hub",
-  "version": "3.0.19",
+  "version": "3.0.20",
   "port-version": 2,
   "description": "Falcon Instrument Hub Go binary",
   "license": "BSD-3-Clause",
