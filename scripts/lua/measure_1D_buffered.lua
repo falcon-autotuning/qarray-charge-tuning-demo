@@ -18,7 +18,7 @@ local function Measure1DBuffered(ctx, setVoltageDomains, getters, numSteps, sett
 			instrument = getter:get_instrument_name(),
 			group = getter:get_channel_group(),
 			channel = getter:get_channel(),
-			command = "DIFFERENTIAL_SCAN",
+			command = "SCAN",
 		})
 		ctx:call(scan)
 	end

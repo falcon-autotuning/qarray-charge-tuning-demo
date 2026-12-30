@@ -391,7 +391,7 @@ def generate_falcon_hardware_setup(
         },
         "io_config": {
             "output_stream": {
-                "transformed-unit": "V",
+                "transformed-unit": "nA",
                 "offset": 0,
                 "scale": 1,
             }
