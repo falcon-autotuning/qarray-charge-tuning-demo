@@ -380,8 +380,41 @@ def generate_falcon_hardware_setup(
             mapped.add(g)
             ch_idx += 1
 
-    # 3. Instrument Config for ISS (api_ref must be relative to qarray_inst.yaml)
-    rel_isa_path = os.path.relpath(isa_path, Path(inst_config_path).parent)
+    # 3. Instrument Config for ISS
+    # api_ref must be relative to qarray_inst.yaml.
+    rel_isa_path = os.path.relpath(
+        isa_path,
+        Path(inst_config_path).parent,
+    )
+
+    # Configure the global scan output and each channel-specific
+    # measured-voltage input independently.
+    #
+    # The QARRAY ISA defines:
+    #   output_stream
+    #   source1_measured_voltage
+    #   source2_measured_voltage
+    #   ...
+    #   source16_measured_voltage
+    #
+    # Each measurement input is transformed into nA.
+    # Separate entries allow per-channel amplification later.
+
+    io_config: dict[str, Any] = {
+        "output_stream": {
+            "transformed-unit": "nA",
+            "offset": 0,
+            "scale": 1,
+        },
+    }
+
+    for channel in range(1, 17):
+        io_config[f"source{channel}_measured_voltage"] = {
+            "transformed-unit": "nA",
+            "offset": 0,
+            "scale": 1,
+        }
+
     inst_config: dict[str, Any] = {
         "name": instrument_name,
         "api_ref": rel_isa_path,
@@ -389,13 +422,7 @@ def generate_falcon_hardware_setup(
             "address": "custom",
             "custom": qarray_config_path,
         },
-        "io_config": {
-            "output_stream": {
-                "transformed-unit": "nA",
-                "offset": 0,
-                "scale": 1,
-            }
-        },
+        "io_config": io_config,
     }
 
     # 4. Hub Config (main / --config schema)
