@@ -1084,6 +1084,29 @@ routine ProjectPointToTarget(
     projected = point::Point.NewFromRaw(coords, symbolUnit::SymbolUnit.Volt());
 }
 
+routine BuildInitialLoadStart(
+    point::Point src,
+    point::Point target,
+    float sensorOffsetV
+) -> (point::Point startPt) {
+    map::Map<connection::Connection, float> coords = map::Map.New();
+    Array<connection::Connection> conns = target.Connections();
+    for i in 0:conns.Size() {
+        connection::Connection c = conns.GetIndex(i);
+        string name = c.Name();
+        if (name == "S1" || name == "S2" || name == "S3" || name == "S4") {
+            coords.Set(c, target.Get(c) + sensorOffsetV);
+        } else {
+            if (src.Contains(c)) {
+                coords.Set(c, src.Get(c));
+            } else {
+                coords.Set(c, 0.0);
+            }
+        }
+    }
+    startPt = point::Point.NewFromRaw(coords, symbolUnit::SymbolUnit.Volt());
+}
+
 routine CollectGetterPorts(
     int timeoutMs,
     int numSensors
@@ -1201,6 +1224,21 @@ autotuner ValidatedShuttleSequence(
         int numSensors,
     ) {
         point::Point target = pathIter.Evaluate().SecondPoint();
+        point::Point startPt = BuildInitialLoadStart(
+            CurrentVoltageState(),
+            target,
+            0.010
+        );
+        // Initial setup ramp to raise the sensor(s) before sweeping into load_1e.
+        if (
+            !SafeVoltageChange(
+                startPt,
+                timeoutMs
+            )
+        ) {
+            err = Err.New("voltage was unsafe for the device");
+            terminal;
+        }
         if (
             !SafeVoltageChange(
                 target,
@@ -1215,7 +1253,6 @@ autotuner ValidatedShuttleSequence(
 
         MeasurementRequest request;
         Err reqErr;
-        point::Point startPt = ProjectPointToTarget(CurrentVoltageState(), target);
         request, reqErr = BuildMeasurementRequest(startPt, target, 100, getterPorts);
         if (reqErr != nil) {
             err = reqErr;

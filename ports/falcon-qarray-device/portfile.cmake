@@ -69,7 +69,8 @@ vcpkg_from_github(
     REPO falcon-autotuning/falcon-qarray-device
     REF v${VERSION}
     SHA512 3a5947d6725826ef1b54b007894930b6e1fe0e758dd3b73f634325d1b8378882446de730b8b379199073308c4721fe32b3178b753b426822f74fcbb0623d1034
-
+    PATCHES
+        fix-double-negation.patch
 )
 
 vcpkg_cmake_configure(
