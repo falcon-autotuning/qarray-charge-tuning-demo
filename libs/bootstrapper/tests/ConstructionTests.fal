@@ -17,11 +17,43 @@ routine ConvertToGate(string name) -> (direction::Gate gate, Err err) {
     }
 }
 
-autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
-    passed = 0; failed = 0;
+routine MockMeasurementPoint(
+    string primary,
+    float voltage
+) -> (MeasurementPoint measurement) {
+    map::Map<connection::Connection, float> coordinates =
+        map::Map.New();
+
+    connection::Connection conn =
+        connection::Connection.NewPlungerGate(primary);
+
+    coordinates.Set(conn, voltage);
+
+    point::Point operatingPoint =
+        point::Point.NewFromRaw(
+            coordinates,
+            symbolUnit::SymbolUnit.Volt()
+        );
+
+    measurement = MeasurementPoint.New(
+        primary,
+        operatingPoint
+    );
+}
+
+autotuner BootstrapperShuttlingConstructionTests -> (
+    int passed,
+    int failed
+) {
+    passed = 0;
+    failed = 0;
+
     start -> __init;
 
-    state test_empty_measurements(TestRunner runner, TestContext t) {
+    state test_empty_measurements(
+        TestRunner runner,
+        TestContext t
+    ) {
         Array<MeasurementPoint> points = Array.New();
 
         Array<ShuttlingChargePair> pairs;
@@ -29,7 +61,10 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
 
         pairs, err = BuildShuttlingChargePairs(points);
 
-        t.ExpectTrue(err != nil, "Empty measurements return an error");
+        t.ExpectTrue(
+            err != nil,
+            "Empty measurements return an error"
+        );
 
         if (err != nil) {
             t.ExpectStrEq(
@@ -42,13 +77,17 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
         -> __end(runner, t);
     }
 
-    state test_even_measurements(TestRunner runner, TestContext t) {
+    state test_odd_measurements(
+        TestRunner runner,
+        TestContext t
+    ) {
         Array<MeasurementPoint> points = Array.New();
 
         point::Point p = nil;
 
         points.PushBack(MeasurementPoint.New("P1", p));
         points.PushBack(MeasurementPoint.New("P2", p));
+        points.PushBack(MeasurementPoint.New("P3", p));
 
         Array<ShuttlingChargePair> pairs;
         Err err;
@@ -57,27 +96,38 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
 
         t.ExpectTrue(
             err != nil,
-            "Even number of measurement points must fail"
+            "Odd number of measurement points must fail"
         );
 
         if (err != nil) {
             t.ExpectStrEq(
-                "Shuttling measurements must contain an odd number of points",
+                "Shuttling measurements must contain an even number of points",
                 err.Message(),
-                "Even count rejected"
+                "Odd count rejected"
             );
         }
+
+        t.ExpectIntEq(
+            0,
+            pairs.Size(),
+            "Odd input produces no pairs"
+        );
 
         -> __end(runner, t);
     }
 
-    state test_missing_initial_gate(TestRunner runner, TestContext t) {
+    state test_missing_initial_gate(
+        TestRunner runner,
+        TestContext t
+    ) {
         Array<MeasurementPoint> points = Array.New();
 
-        point::Point p = nil;
+        points.PushBack(
+            MockMeasurementPoint("MISSING", -0.2)
+        );
 
         points.PushBack(
-            MeasurementPoint.New("MISSING", p)
+            MockMeasurementPoint("P1", 0.0)
         );
 
         Array<ShuttlingChargePair> pairs;
@@ -101,21 +151,28 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
         -> __end(runner, t);
     }
 
-    state test_missing_later_gate(TestRunner runner, TestContext t) {
+    state test_missing_later_gate(
+        TestRunner runner,
+        TestContext t
+    ) {
         Array<MeasurementPoint> points = Array.New();
 
-        point::Point p = nil;
-
+        // First pair is valid.
         points.PushBack(
-            MeasurementPoint.New("P1", p)
+            MockMeasurementPoint("P1", -0.2)
         );
 
         points.PushBack(
-            MeasurementPoint.New("MISSING", p)
+            MockMeasurementPoint("P1", 0.0)
+        );
+
+        // Second pair contains an unresolved primary gate.
+        points.PushBack(
+            MockMeasurementPoint("MISSING", 0.0)
         );
 
         points.PushBack(
-            MeasurementPoint.New("P2", p)
+            MockMeasurementPoint("P2", 0.875)
         );
 
         Array<ShuttlingChargePair> pairs;
@@ -138,24 +195,19 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
 
         -> __end(runner, t);
     }
-    state test_three_measurements_construct_two_pairs(
+
+    state test_two_measurements_construct_one_pair(
         TestRunner runner,
         TestContext t
     ) {
         Array<MeasurementPoint> points = Array.New();
 
-        point::Point p = nil;
-
         points.PushBack(
-            MeasurementPoint.New("P1", p)
+            MockMeasurementPoint("P1", -0.2)
         );
 
         points.PushBack(
-            MeasurementPoint.New("P2", p)
-        );
-
-        points.PushBack(
-            MeasurementPoint.New("P3", p)
+            MockMeasurementPoint("P1", 0.0)
         );
 
         Array<ShuttlingChargePair> pairs;
@@ -165,18 +217,19 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
 
         t.ExpectTrue(
             err == nil,
-            "Three measurement points construct successfully"
+            "Two measurement points construct successfully"
         );
 
         t.ExpectIntEq(
-            2,
+            1,
             pairs.Size(),
-            "Three measurement points produce two shuttling pairs"
+            "Two measurement points produce one shuttling pair"
         );
 
-        if (pairs.Size() == 2) {
-            ShuttlingChargePair first = pairs.GetIndex(0);
-            ShuttlingChargePair second = pairs.GetIndex(1);
+        if (pairs.Size() == 1) {
+
+            ShuttlingChargePair first =
+                pairs.GetIndex(0);
 
             t.ExpectStrEq(
                 "P1",
@@ -184,15 +237,279 @@ autotuner BootstrapperShuttlingConstructionTests -> (int passed, int failed) {
                 "First pair uses initial primary gate"
             );
 
-            t.ExpectStrEq(
-                "P2",
-                second.Primary().Name(),
-                "Second pair uses the through-point primary gate"
+            t.ExpectTrue(
+                first.FirstPoint() != nil,
+                "First pair has a non-null starting point"
             );
 
             t.ExpectTrue(
-                first.FirstPoint() == nil,
-                "Initial pair has nil first point"
+                first.SecondPoint() != nil,
+                "First pair has a non-null ending point"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_four_measurements_construct_two_pairs(
+        TestRunner runner,
+        TestContext t
+    ) {
+        Array<MeasurementPoint> points = Array.New();
+
+        // Pair 0: Initial sensor-tuning adjustment.
+        points.PushBack(
+            MockMeasurementPoint("P1", -0.2)
+        );
+
+        points.PushBack(
+            MockMeasurementPoint("P1", 0.0)
+        );
+
+        // Pair 1: Subsequent charge transition.
+        points.PushBack(
+            MockMeasurementPoint("P2", 0.0)
+        );
+
+        points.PushBack(
+            MockMeasurementPoint("P2", 0.875)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
+        pairs, err = BuildShuttlingChargePairs(points);
+
+        t.ExpectTrue(
+            err == nil,
+            "Four measurement points construct successfully"
+        );
+
+        t.ExpectIntEq(
+            2,
+            pairs.Size(),
+            "Four measurement points produce two shuttling pairs"
+        );
+
+        if (pairs.Size() == 2) {
+
+            ShuttlingChargePair first =
+                pairs.GetIndex(0);
+
+            ShuttlingChargePair second =
+                pairs.GetIndex(1);
+
+            t.ExpectStrEq(
+                "P1",
+                first.Primary().Name(),
+                "First pair uses P1"
+            );
+
+            t.ExpectStrEq(
+                "P2",
+                second.Primary().Name(),
+                "Second pair uses P2"
+            );
+
+            t.ExpectTrue(
+                first.FirstPoint() != nil,
+                "First pair has a non-null starting point"
+            );
+
+            t.ExpectTrue(
+                first.SecondPoint() != nil,
+                "First pair has a non-null ending point"
+            );
+
+            t.ExpectTrue(
+                second.FirstPoint() != nil,
+                "Second pair has a non-null starting point"
+            );
+
+            t.ExpectTrue(
+                second.SecondPoint() != nil,
+                "Second pair has a non-null ending point"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_constructed_pairs_preserve_points(
+        TestRunner runner,
+        TestContext t
+    ) {
+        JSON firstJSON;
+        JSON secondJSON;
+        JSON thirdJSON;
+        JSON fourthJSON;
+
+        Err parseErr;
+
+        firstJSON, parseErr =
+            JSON.Parse("{\"P1\":-0.2}");
+
+        secondJSON, parseErr =
+            JSON.Parse("{\"P1\":0.0}");
+
+        thirdJSON, parseErr =
+            JSON.Parse("{\"P1\":0.0,\"P2\":-0.2}");
+
+        fourthJSON, parseErr =
+            JSON.Parse("{\"P1\":0.875,\"P2\":-0.2}");
+
+        point::Point p0;
+        point::Point p1;
+        point::Point p2;
+        point::Point p3;
+
+        Err pointErr;
+
+        p0, pointErr = PointSpecialLoadFromJSON(firstJSON);
+        p1, pointErr = PointSpecialLoadFromJSON(secondJSON);
+        p2, pointErr = PointSpecialLoadFromJSON(thirdJSON);
+        p3, pointErr = PointSpecialLoadFromJSON(fourthJSON);
+
+        Array<MeasurementPoint> points = Array.New();
+
+        points.PushBack(MeasurementPoint.New("P1", p0));
+        points.PushBack(MeasurementPoint.New("P1", p1));
+        points.PushBack(MeasurementPoint.New("P2", p2));
+        points.PushBack(MeasurementPoint.New("P2", p3));
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
+        pairs, err = BuildShuttlingChargePairs(points);
+
+        t.ExpectTrue(
+            err == nil,
+            "Valid operating points construct successfully"
+        );
+
+        t.ExpectIntEq(
+            2,
+            pairs.Size(),
+            "Four operating points produce two pairs"
+        );
+
+        if (pairs.Size() == 2) {
+
+            ShuttlingChargePair first = pairs.GetIndex(0);
+            ShuttlingChargePair second = pairs.GetIndex(1);
+
+            t.ExpectTrue(
+                first.FirstPoint() != nil,
+                "First pair has a non-null starting point"
+            );
+
+            t.ExpectTrue(
+                first.SecondPoint() != nil,
+                "First pair has a non-null ending point"
+            );
+
+            t.ExpectTrue(
+                second.FirstPoint() != nil,
+                "Second pair has a non-null starting point"
+            );
+
+            t.ExpectTrue(
+                second.SecondPoint() != nil,
+                "Second pair has a non-null ending point"
+            );
+
+            t.ExpectStrEq(
+                p0.ToJSON(),
+                first.FirstPoint().ToJSON(),
+                "First pair preserves point zero"
+            );
+
+            t.ExpectStrEq(
+                p1.ToJSON(),
+                first.SecondPoint().ToJSON(),
+                "First pair preserves point one"
+            );
+
+            t.ExpectStrEq(
+                p2.ToJSON(),
+                second.FirstPoint().ToJSON(),
+                "Second pair preserves point two"
+            );
+
+            t.ExpectStrEq(
+                p3.ToJSON(),
+                second.SecondPoint().ToJSON(),
+                "Second pair preserves point three"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_nil_first_point(
+        TestRunner runner,
+        TestContext t
+    ) {
+        Array<MeasurementPoint> points = Array.New();
+
+        points.PushBack(
+            MeasurementPoint.New("P1", nil)
+        );
+
+        points.PushBack(
+            MockMeasurementPoint("P1", 0.0)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
+        pairs, err = BuildShuttlingChargePairs(points);
+
+        t.ExpectTrue(
+            err != nil,
+            "Nil first point must be rejected"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Shuttling measurement points cannot be nil",
+                err.Message(),
+                "Nil first point error propagated"
+            );
+        }
+
+        -> __end(runner, t);
+    }
+
+    state test_nil_second_point(
+        TestRunner runner,
+        TestContext t
+    ) {
+        Array<MeasurementPoint> points = Array.New();
+
+        points.PushBack(
+            MockMeasurementPoint("P1", -0.2)
+        );
+
+        points.PushBack(
+            MeasurementPoint.New("P1", nil)
+        );
+
+        Array<ShuttlingChargePair> pairs;
+        Err err;
+
+        pairs, err = BuildShuttlingChargePairs(points);
+
+        t.ExpectTrue(
+            err != nil,
+            "Nil second point must be rejected"
+        );
+
+        if (err != nil) {
+            t.ExpectStrEq(
+                "Shuttling measurement points cannot be nil",
+                err.Message(),
+                "Nil second point error propagated"
             );
         }
 

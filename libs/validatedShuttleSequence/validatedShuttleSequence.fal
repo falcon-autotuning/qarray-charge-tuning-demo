@@ -1084,29 +1084,6 @@ routine ProjectPointToTarget(
     projected = point::Point.NewFromRaw(coords, symbolUnit::SymbolUnit.Volt());
 }
 
-routine BuildInitialLoadStart(
-    point::Point src,
-    point::Point target,
-    float sensorOffsetV
-) -> (point::Point startPt) {
-    map::Map<connection::Connection, float> coords = map::Map.New();
-    Array<connection::Connection> conns = target.Connections();
-    for i in 0:conns.Size() {
-        connection::Connection c = conns.GetIndex(i);
-        string name = c.Name();
-        if (name == "S1" || name == "S2" || name == "S3" || name == "S4") {
-            coords.Set(c, target.Get(c) + sensorOffsetV);
-        } else {
-            if (src.Contains(c)) {
-                coords.Set(c, src.Get(c));
-            } else {
-                coords.Set(c, 0.0);
-            }
-        }
-    }
-    startPt = point::Point.NewFromRaw(coords, symbolUnit::SymbolUnit.Volt());
-}
-
 routine CollectGetterPorts(
     int timeoutMs,
     int numSensors
@@ -1223,13 +1200,8 @@ autotuner ValidatedShuttleSequence(
         iterator::Iterator<CoupledSensor> sensorIter,
         int numSensors,
     ) {
-        // FIXME: not general
         point::Point target = pathIter.Evaluate().SecondPoint();
-        point::Point startPt = BuildInitialLoadStart(
-            CurrentVoltageState(),
-            target,
-            0.010
-        );
+        point::Point startPt= pathIter.Evaluate().FirstPoint();
         // Initial setup ramp to raise the sensor(s) before sweeping into load_1e.
         if (
             !SafeVoltageChange(
@@ -1273,15 +1245,29 @@ autotuner ValidatedShuttleSequence(
             err = validationErr;
             terminal;
         }
-        bool NoTransitions;
-        Err NoTransitionsErr;
-        direction::Gate sensor1 = sensorIter.Evaluate().Sensor();
-        OneTransition, OneTransitionErr = ConfirmSingleTransition(transitions, sensor1); 
-        if (!OneTransition) {
-            err = OneTransitionErr;
+        bool oneTransition;
+        Err oneTransitionErr;
+
+        direction::Gate sensor1 =
+            sensorIter.Evaluate().Sensor();
+
+        oneTransition, oneTransitionErr =
+            ConfirmSingleTransition(
+                transitions,
+                sensor1
+            );
+
+        if (!oneTransition) {
+            err = oneTransitionErr;
             terminal;
         }
+        if (!pathIter.HasNext()) {
+            success = true;
+            terminal;
+        }
+
         pathIter.Increment();
+
         -> sweep_to_before_transition(
             pathIter,
             sensorIter,

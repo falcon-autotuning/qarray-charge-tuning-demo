@@ -770,16 +770,19 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
         // Construct the ordered shuttling pairs.
         Array<ShuttlingChargePair> shuttlingPairs = Array.New();
 
-        // First pair: gate, nil, point.
+        // Pair 0:
+        // Initial adjustment brings the charge sensor into tune.
+        // The first point is now explicitly provided.
         shuttlingPairs.PushBack(
             ShuttlingChargePair.New(
                 p1,
-                nil,
+                initialVoltageState,
                 beforeTransition
             )
         );
 
-        // Subsequent pairs: gate, point1, point2.
+        // Pair 1:
+        // Cross the first charge transition.
         shuttlingPairs.PushBack(
             ShuttlingChargePair.New(
                 p1,
@@ -839,6 +842,23 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
             success,
             "ValidatedShuttleSequence completes happy path successfully"
         );
+        BlipStateInstance finalState;
+        Err stateErr;
+
+        finalState, stateErr = LoadSimState();
+
+        if (stateErr != nil) {
+            t.Fail(
+                "Failed to load final simulation state: "
+                + stateErr.Message()
+            );
+        } else {
+            t.ExpectIntEq(
+                3,
+                finalState.count,
+                "Single-sensor sequence should consume three measurements"
+            );
+        }
 
         CleanupSim();
 
@@ -1051,12 +1071,12 @@ autotuner ValidatedShuttleSequenceHappyPathTests -> (int passed, int failed) {
         Array<ShuttlingChargePair> shuttlingPairs = Array.New();
 
         // Pair 0:
-        // Initial approach toward the first transition on P1.
-        // The first point must be nil.
+        // Initial sensor-tuning adjustment.
+        // Start from the initial device voltage state.
         shuttlingPairs.PushBack(
             ShuttlingChargePair.New(
                 p1,
-                nil,
+                initialVoltageState,
                 beforeTransition1
             )
         );

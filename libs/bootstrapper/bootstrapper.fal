@@ -263,59 +263,52 @@ routine BuildShuttlingChargePairs(
         err = Err.New(
             "Cannot construct shuttling pairs from empty measurements"
         );
-    } elif ((count / 2) * 2 == count) {
+    } elif ((count / 2) * 2 != count) {
         err = Err.New(
-            "Shuttling measurements must contain an odd number of points"
+            "Shuttling measurements must contain an even number of points"
         );
     } else {
-        MeasurementPoint first = measurements.GetIndex(0);
 
-        direction::Gate initialGate;
-        Err gateErr;
+        int pairCount = count / 2;
 
-        initialGate, gateErr = ConvertToGate(first.primary);
+        for i in 0:pairCount {
 
-        if (gateErr != nil) {
-            err = gateErr;
-        } else {
-            ShuttlingChargePair initial = ShuttlingChargePair.New(
-                initialGate,
-                nil,
-                first.operatingPoint
-            );
+            if (err == nil) {
 
-            pairs.PushBack(initial);
+                int firstIndex = 2 * i;
+                int secondIndex = firstIndex + 1;
 
-            int pairCount = count / 2;
+                MeasurementPoint firstMeasurement =
+                    measurements.GetIndex(firstIndex);
 
-            for i in 0:pairCount {
-                if (err == nil) {
-                    int throughIndex = 2 * i + 1;
-                    int beforeIndex = throughIndex + 1;
+                MeasurementPoint secondMeasurement =
+                    measurements.GetIndex(secondIndex);
 
-                    MeasurementPoint throughMeasurement =
-                        measurements.GetIndex(throughIndex);
+                direction::Gate currentGate;
+                Err gateErr;
+                if (
+                    firstMeasurement.operatingPoint == nil ||
+                    secondMeasurement.operatingPoint == nil
+                ) {
+                    err = Err.New(
+                        "Shuttling measurement points cannot be nil"
+                    );
+                }
+                currentGate, gateErr =
+                    ConvertToGate(firstMeasurement.primary);
 
-                    MeasurementPoint beforeMeasurement =
-                        measurements.GetIndex(beforeIndex);
+                if (gateErr != nil) {
+                    err = gateErr;
+                } else {
 
-                    direction::Gate currentGate;
-                    Err currentGateErr;
-
-                    currentGate, currentGateErr =
-                        ConvertToGate(throughMeasurement.primary);
-
-                    if (currentGateErr != nil) {
-                        err = currentGateErr;
-                    } else {
-                        ShuttlingChargePair pair = ShuttlingChargePair.New(
+                    ShuttlingChargePair pair =
+                        ShuttlingChargePair.New(
                             currentGate,
-                            throughMeasurement.operatingPoint,
-                            beforeMeasurement.operatingPoint
+                            firstMeasurement.operatingPoint,
+                            secondMeasurement.operatingPoint
                         );
 
-                        pairs.PushBack(pair);
-                    }
+                    pairs.PushBack(pair);
                 }
             }
         }
