@@ -21,7 +21,7 @@ ISS_LIB_PATH ?= $(dir $(QARRAY_PLUGIN_PATH))
 ISS_BIN ?= $(shell command -v instrument-script-server 2>/dev/null || echo /opt/falcon/bin/instrument-script-server)
 HUB_BIN ?= $(shell command -v instrument-hub 2>/dev/null || echo /opt/falcon/bin/instrument-hub)
 
-SHUTTLE_CONFIG ?= shuttle-configs/shuttle_configuration.json
+SHUTTLE_CONFIG ?= examples/3-dot-accum/shuttle_configuration.json
 GUI_SCRIPT ?= $(CURDIR)/scripts/qarray_interactive_notebook.py
 
 # ── Environment Checks ───────────────────────────────────────────────────────
@@ -43,9 +43,8 @@ DOCKER_COMPOSE_BIN := $(shell \
   fi)
 DOCKER_COMPOSE := $(DOCKER_COMPOSE_BIN) -f $(CURDIR)/scripts/docker-compose.test.yml
 
-.PHONY: help venv-setup venv-reset vcpkg-bootstrap clean \
-        run-demo hub-start gui shuttle-gui \
-        test test-e2e \
+.PHONY: help venv-setup venv-reset vcpkg-bootstrap configure build clean \
+        run-demo gui test test-e2e \
         check-compose docker-up docker-down docker-clean docker-logs docker-reset-db
 
 # ── Help ─────────────────────────────────────────────────────────────────────
@@ -64,7 +63,7 @@ help: ## Show this help message
 	@cmake --list-presets=all 2>/dev/null || true
 
 # ── Demo & GUIs ──────────────────────────────────────────────────────────────
-run-demo: vcpkg-bootstrap docker-up ## Run end-to-end shuttle demo (override: SHUTTLE_CONFIG=path/to/file.json)
+run-demo: build docker-up ## Run end-to-end shuttle demo (override: SHUTTLE_CONFIG=path/to/file.json)
 	@set -eu; \
 	trap '$(MAKE) --no-print-directory docker-down' EXIT; \
 	if [ ! -f "$(SHUTTLE_CONFIG)" ]; then \
@@ -76,22 +75,6 @@ run-demo: vcpkg-bootstrap docker-up ## Run end-to-end shuttle demo (override: SH
 	export LD_LIBRARY_PATH="$(VCPKG_LIB):$${LD_LIBRARY_PATH:-}"; \
 	export FALCON_DATABASE_URL="$(FALCON_DATABASE_URL)"; \
 	./scripts/run-demo.sh "$(SHUTTLE_CONFIG)"
-
-hub-start: ## Start NATS and instrument-hub standalone
-	@mkdir -p generated-qarray-configs/hub_setup /tmp/falcon-hub
-	@$(VENV_PYTHON) scripts/generate_device_config.py --n-dots 3 --seed 42 --output-dir generated-qarray-configs/hub_setup
-	@if ! nc -z 127.0.0.1 4222 2>/dev/null; then \
-		echo "Starting NATS (-js) container..."; \
-		docker rm -f falcon-hub-nats 2>/dev/null || true; \
-		docker run -d --name falcon-hub-nats -p 4222:4222 nats:latest -js; \
-		sleep 2; \
-	fi
-	@PATH="$(VCPKG_BIN):$(VENV_DIR)/bin:$$PATH" \
-	"$(HUB_BIN)" start \
-		--hub-config "$(CURDIR)/generated-qarray-configs/hub_setup/hub_config.yaml" \
-		--iss-binary "$(ISS_BIN)" \
-		--iss-lib-path "$(ISS_LIB_PATH)" \
-		--working-dir /tmp/falcon-hub
 
 gui: venv-setup ## Launch interactive QArray Marimo notebook
 	@echo "Launching QArray GUI..."
@@ -130,13 +113,21 @@ vcpkg-bootstrap: venv-setup ## Bootstrap vcpkg and install C++ ports (PRESET=$(P
 	TMPDIR=$(BUILD_TMPDIR) FALCON_QARRAY_PYTHON=$(VENV_PYTHON) \
 	MAKELEVEL=0 cmake -D PRESET=$(PRESET) -P cmake/bootstrap/bootstrap-vcpkg.cmake
 
+configure: vcpkg-bootstrap ## Configure the selected CMake preset
+	@echo "[cmake] Configuring $(PRESET)..."
+	@cmake --preset $(PRESET)
+
+build: configure ## Build the C++ backend
+	@echo "[cmake] Building $(PRESET)..."
+	@cmake --build --preset $(PRESET)
+
 clean: ## Remove build, vcpkg_installed, and venv directories
 	@echo "Cleaning all build artifacts..."
 	rm -rf build vcpkg_installed venv
 	@echo "✓ Clean complete"
 
 # ── Testing ──────────────────────────────────────────────────────────────────
-test: vcpkg-bootstrap docker-up ## Run all Falcon unit tests against PostgreSQL
+test: build docker-up ## Run all Falcon unit tests against PostgreSQL
 	@echo "Running Falcon tests for $(PRESET)..."
 	@set -eu; \
 	trap '$(MAKE) --no-print-directory docker-down' EXIT; \

@@ -1,0 +1,31 @@
+{
+  "name": "fish-viewer",
+  "version": "1.0.3",
+  "description": "Falcon HDF5 measurement adapter and Fish Viewer backend",
+  "features": {
+    "adapter": {
+      "description": "Build the Falcon HDF5-to-JSON adapter",
+      "dependencies": [
+        "falcon-core",
+        "nlohmann-json",
+        "hdf5"
+      ]
+    },
+    "server": {
+      "description": "Build the Fish Viewer HTTP backend",
+      "dependencies": [
+        {
+          "name": "fish-viewer",
+          "features": [
+            "adapter"
+          ]
+        },
+        "crow"
+      ]
+    }
+  },
+  "dependencies": [
+    "vcpkg-cmake",
+    "vcpkg-cmake-config"
+  ]
+}

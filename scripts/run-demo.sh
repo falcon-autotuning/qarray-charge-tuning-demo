@@ -28,6 +28,9 @@ HUB_LOG="/tmp/falcon-hub.log"
 NATS_PORT=4222
 NATS_HOST="127.0.0.1"
 
+# Cleans the state at the beginning
+rm -rf -- "$HUB_WORKDIR" "$HUB_LOG"
+
 mkdir -p "$SETUP_DIR" "$HUB_WORKDIR"
 
 echo "=========================================================="
@@ -145,5 +148,34 @@ echo "=========================================================="
 FALCON_LIB="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/lib"
 export LD_LIBRARY_PATH="$FALCON_LIB:${LD_LIBRARY_PATH:-}"
 export FALCON_LIBRARY_PATH="$DEMO_ROOT/vcpkg_installed/x64-linux-dynamic/share/falcon"
-falcon-run Bootstrapper "$RUN_FILE" --param shuttleConfigPath="$SHUTTLE_CONFIG_PATH"
-echo "✅ ran successfully!"
+falcon-run Bootstrapper "$RUN_FILE" \
+  --param shuttleConfigPath="$SHUTTLE_CONFIG_PATH"
+echo "✅ Falcon ran successfully!"
+
+echo "=========================================================="
+echo " 5. Exporting measurements"
+echo "=========================================================="
+
+DEMO_DIR="$(dirname "$SHUTTLE_CONFIG_PATH")"
+HUB_WORKDIR="$HUB_WORKDIR" \
+  "$DEMO_ROOT/scripts/export-demo-measurements.sh" \
+  "$DEMO_DIR"
+
+echo "✅ Measurements exported successfully!"
+
+echo "=========================================================="
+echo " 6. Generating publication figures"
+echo "=========================================================="
+
+"$DEMO_ROOT/scripts/plot-demo-measurements.sh" \
+  "$DEMO_DIR"
+
+echo "✅ Publication figures generated successfully!"
+
+echo ""
+echo "=========================================================="
+echo " Demonstration completed successfully"
+echo "=========================================================="
+echo "Demo:    $DEMO_DIR"
+echo "Data:    $DEMO_DIR/measured-output"
+echo "Figures: $DEMO_DIR/pretty-plot"
